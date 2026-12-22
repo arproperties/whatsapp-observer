@@ -14,9 +14,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, Browsers } from 'baileys';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, Browsers, proto } from 'baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
+import { CSV_HEADER, safeName, csvLine, groupFolder, writeAtomic, writeMedia, findMessage, setMediaFile, tidyGroups, loginLimiter, parseCsv } from './lib.js';
+import { createReplies, claude, UserError } from './replies.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.DATA_DIR || path.join(HERE, 'data');
@@ -30,12 +32,13 @@ const TZ = setting('TIMEZONE') || 'Asia/Dubai';
 const PASSWORD = setting('VIEWER_PASSWORD');
 const API_TOKEN = setting('API_TOKEN');
 const SECRET = setting('SESSION_SECRET') || crypto.randomBytes(32).toString('hex');
+const WA_OFF = !!process.env.NO_WHATSAPP; // pages only, for local testing
 const PORT = Number(process.env.PORT || 3000);
 const MAX_MEDIA = 25 * 1024 * 1024;
-const CSV_HEADER = ['time', 'sender_name', 'sender_number', 'from_me', 'type', 'body', 'has_media', 'media_file', 'quoted_message_id', 'message_id'];
 
 fs.mkdirSync(GROUPS, { recursive: true });
 fs.mkdirSync(AUTH, { recursive: true });
+const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const LOG_FILE = path.join(DATA, 'observer.log');
 const log = (...a) => {
   const line = `${new Date().toISOString()} ${a.join(' ')}`;
@@ -45,7 +48,9 @@ const log = (...a) => {
 
 // ---------------- storage ----------------
 const IDS_FILE = path.join(DATA, '.ids');
-const seen = new Set(fs.existsSync(IDS_FILE) ? fs.readFileSync(IDS_FILE, 'utf8').split('\n').filter(Boolean) : []);
+const seen = new Set();
+const loadSeen = () => { try { for (const id of fs.readFileSync(IDS_FILE, 'utf8').split('\n')) if (id) seen.add(id); } catch {} };
+const saving = new Set(); // messages being saved right now (attachments take a moment)
 let seq = 0;            // bumps on every saved message, the viewer polls it
 let lastSavedAt = null;
 
@@ -54,8 +59,6 @@ const timeFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit'
 const localDay = (d) => dayFmt.format(d);
 const localStamp = (d) => `${localDay(d)} ${timeFmt.format(d)}`;
 
-const safeName = (s) => (String(s || '').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/^[ .]+|[ .]+$/g, '') || '_').slice(0, 120);
-const csvLine = (row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',') + '\n';
 
 function listGroups() {
   return fs.readdirSync(GROUPS, { withFileTypes: true })
@@ -127,9 +130,67 @@ function describe(c) {
 }
 
 async function groupName(jid) {
-  if (groupNames.has(jid)) return groupNames.get(jid);
-  try { const md = await sock.groupMetadata(jid); groupNames.set(jid, md.subject); return md.subject; } catch { return jid.split('@')[0]; }
+  if (!groupNames.get(jid)) {
+    try { const md = await sock.groupMetadata(jid); if (md?.subject) { groupNames.set(jid, md.subject); shareNames(); } } catch {}
+  }
+  return groupFolder(jid, groupNames.get(jid)); // the group's number until the name is known; tidy() fixes it later
 }
+// Group names are shared in a file, because the copy serving the page may not be the one on WhatsApp.
+const NAMES_FILE = path.join(DATA, '.groups.json');
+for (const [jid, n] of Object.entries(readJSON(NAMES_FILE) || {})) groupNames.set(jid, n);
+const shareNames = () => { try { writeAtomic(NAMES_FILE, JSON.stringify(Object.fromEntries(groupNames))); } catch (e) { log('names:', e.message); } };
+// The WhatsApp group behind a folder. Two groups can share a name: then refuse, so nothing goes to the wrong one.
+function jidFor(folder) {
+  const jids = Object.entries(readJSON(NAMES_FILE) || {}).filter(([jid, n]) => groupFolder(jid, n) === folder).map(([jid]) => jid);
+  if (jids.length > 1) throw new UserError('Two WhatsApp groups have this name. Rename one of them first.');
+  if (!jids.length && /^\d{10,}(-\d+)?$/.test(folder)) return `${folder}@g.us`; // saved without a name
+  if (!jids.length) throw new UserError('This group is not on the linked WhatsApp number.');
+  return jids[0];
+}
+function tidy() {
+  if (!isOwner) return;
+  shareNames();
+  try {
+    const done = tidyGroups(GROUPS, path.join(DATA, 'tidied'), groupNames);
+    if (done.length) { seq++; log('group folders named:', done.join('; ')); }
+  } catch (e) { log('tidy failed', e.message); }
+}
+
+// ---------------- attachments that failed to download: try again later ----------------
+const PENDING = path.join(DATA, 'pending-media');
+fs.mkdirSync(PENDING, { recursive: true });
+const RETRY_MINUTES = [1, 5, 30, 120, 720, 1440]; // wait before each new try, then give up
+const pendingFile = (id) => path.join(PENDING, crypto.createHash('sha256').update(id).digest('hex').slice(0, 32) + '.json');
+const download = (m) => downloadMediaMessage(m, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage, logger: pino({ level: 'silent' }) });
+function queueMedia(id, day, name, m) {
+  const msg = Buffer.from(proto.WebMessageInfo.encode(proto.WebMessageInfo.fromObject(m)).finish()).toString('base64');
+  writeAtomic(pendingFile(id), JSON.stringify({ id, day, name, msg, tries: 0, next: Date.now() + RETRY_MINUTES[0] * 60000 }));
+}
+let retrying = false;
+async function retryMedia() {
+  if (retrying || !isOwner || state.status !== 'connected') return;
+  retrying = true;
+  try {
+    for (const f of fs.readdirSync(PENDING).filter((n) => n.endsWith('.json'))) {
+      if (!isOwner || state.status !== 'connected') return;
+      const file = path.join(PENDING, f), p = readJSON(file);
+      if (!p || p.next > Date.now()) continue;
+      try {
+        const buf = await download(proto.WebMessageInfo.decode(Buffer.from(p.msg, 'base64')));
+        if (!isOwner) return; // another copy took over meanwhile; it will do this one
+        const dir = findMessage(GROUPS, p.day, p.id);
+        if (dir) { setMediaFile(dir, p.day, p.id, writeMedia(dir, p.name, buf)); seq++; log('attachment saved on retry', p.id); }
+        else log('attachment retry: message not found', p.id);
+        fs.rmSync(file, { force: true });
+      } catch (e) {
+        p.tries++;
+        if (p.tries >= RETRY_MINUTES.length) { fs.rmSync(file, { force: true }); log('attachment given up', p.id, e.message); }
+        else { p.next = Date.now() + RETRY_MINUTES[p.tries] * 60000; writeAtomic(file, JSON.stringify(p)); }
+      }
+    }
+  } catch (e) { log('attachment retry:', e.message); } finally { retrying = false; }
+}
+setInterval(retryMedia, 30000);
 
 const numberOf = (jid) => {
   if (!jid) return '';
@@ -138,6 +199,12 @@ const numberOf = (jid) => {
 };
 
 async function handle(m) {
+  const id = `${!!m.key?.fromMe}_${m.key?.remoteJid}_${m.key?.id}`;
+  if (seen.has(id) || saving.has(id)) return;
+  saving.add(id);
+  try { await save(m, id); } finally { saving.delete(id); }
+}
+async function save(m, id) {
   const jid = m.key?.remoteJid || '';
   if (!jid.endsWith('@g.us')) return;               // groups only
   const c = unwrap(m);
@@ -145,30 +212,24 @@ async function handle(m) {
   if (!d) return;
   const fromMe = !!m.key.fromMe;
   const participant = m.key.participantAlt || m.key.participantPn || m.key.participant || m.participant || '';
-  const id = `${fromMe}_${jid}_${m.key.id}`;
-  if (seen.has(id)) return;
 
   const ts = Number(m.messageTimestamp?.low ?? m.messageTimestamp ?? 0);
   const when = ts ? new Date(ts * 1000) : new Date();
-  const group = safeName(await groupName(jid));
+  const group = await groupName(jid);
   const senderNumber = fromMe ? (state.me || '') : numberOf(participant);
 
   let mediaFile = '';
   if (d.media) {
-    try {
-      const size = Number(d.media.fileLength?.low ?? d.media.fileLength ?? 0);
-      if (size && size > MAX_MEDIA) log('media too big, skipped', id);
-      else {
-        const buf = await downloadMediaMessage(m, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage, logger: pino({ level: 'silent' }) });
-        const mdir = path.join(GROUPS, group, 'media');
-        fs.mkdirSync(mdir, { recursive: true });
-        let name = `${Math.floor(when.getTime() / 1000)}_${safeName(d.name || `${m.key.id}.${d.ext || 'bin'}`)}`;
-        let n = 1; const base = name;
-        while (fs.existsSync(path.join(mdir, name))) name = base.replace(/(\.[^.]*)?$/, `_${++n}$1`);
-        fs.writeFileSync(path.join(mdir, name), buf);
-        mediaFile = `media/${name}`;
+    const size = Number(d.media.fileLength?.low ?? d.media.fileLength ?? 0);
+    const name = `${Math.floor(when.getTime() / 1000)}_${safeName(d.name || `${m.key.id}.${d.ext || 'bin'}`)}`;
+    if (size && size > MAX_MEDIA) log('media too big, skipped', id);
+    else {
+      try { mediaFile = writeMedia(path.join(GROUPS, group), name, await download(m)); }
+      catch (e) {
+        log('media download failed, will retry', id, e.message);
+        try { queueMedia(id, localDay(when), name, m); } catch (e2) { log('could not queue retry', id, e2.message); }
       }
-    } catch (e) { log('media download failed', id, e.message); }
+    }
   }
 
   saveRow(group, when, [
@@ -176,9 +237,41 @@ async function handle(m) {
     d.type, d.body, d.media ? 'true' : 'false', mediaFile, d.quoted || '', id,
   ], id);
 
+  replies.onMessage(jid, { id, when: when.getTime(), fromMe, type: d.type, body: d.body, mediaFile });
+
   queuePush({ id, chat: group, from_name: m.pushName || '', from_number: senderNumber.startsWith('lid:') ? '' : senderNumber,
     sent_at: when.toISOString(), text: d.body, attachments: [] });
 }
+
+// ---------------- AI agents and replies (see replies.js) ----------------
+// Read each time, so a key added to settings.json or ai-settings.json works without a restart.
+const liveSetting = (k) => process.env[k] || (readJSON(path.join(DATA, 'settings.json')) || {})[k] || (readJSON(path.join(DATA, 'ai-settings.json')) || {})[k] || '';
+const IMAGE = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+function chatContext(jid, ids) {
+  const group = groupFolder(jid, groupNames.get(jid)), dir = path.join(GROUPS, group), want = new Set(ids);
+  const rows = [];
+  for (const day of [localDay(new Date(Date.now() - 864e5)), localDay(new Date())]) {
+    const file = path.join(dir, `${day}.csv`);
+    if (fs.existsSync(file)) rows.push(...parseCsv(fs.readFileSync(file, 'utf8')).slice(1).filter((r) => (r[9] || '').includes(`_${jid}_`)));
+  }
+  const all = rows.map((r) => ({ time: r[0], name: r[1], fromMe: r[3] === 'true', type: r[4], body: r[5], media: r[7], id: r[9] })).sort((a, b) => a.time.localeCompare(b.time));
+  const fresh = all.filter((m) => want.has(m.id));
+  const images = [];
+  for (const m of fresh) {
+    const file = m.type === 'image' && m.media && path.join(dir, m.media), type = file && IMAGE[path.extname(file).toLowerCase()];
+    if (type && images.length < 3 && fs.existsSync(file) && fs.statSync(file).size < 3.5 * 1024 * 1024) {
+      images.push({ type: 'image', source: { type: 'base64', media_type: type, data: fs.readFileSync(file).toString('base64') } });
+    }
+  }
+  return { group, context: all.filter((m) => !want.has(m.id)).slice(-30), fresh, images };
+}
+const replies = createReplies({
+  data: DATA, log, context: chatContext,
+  active: () => isOwner && state.status === 'connected',
+  dailyLimit: () => Number(liveSetting('AI_DAILY_LIMIT')) || 300,
+  ai: () => { const key = liveSetting('CLAUDE_API_KEY'); return key ? claude({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6' }) : null; },
+  send: async (jid, text) => { if (!(await sock.sendMessage(jid, { text }))?.key?.id) throw new Error('not sent'); },
+});
 
 async function connect() {
   const my = ++gen;
@@ -197,7 +290,8 @@ async function connect() {
       state.status = 'connected'; state.qr = null; state.error = null; state.since = new Date();
       state.me = numberOf(sock.user?.id || '');
       log('connected as', state.me);
-      try { const all = await sock.groupFetchAllParticipating(); for (const [jid, g] of Object.entries(all)) groupNames.set(jid, g.subject); } catch {}
+      try { const all = await sock.groupFetchAllParticipating(); groupNames.clear(); for (const [jid, g] of Object.entries(all)) g.subject && groupNames.set(jid, g.subject); } catch {}
+      tidy();
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
@@ -214,7 +308,7 @@ async function connect() {
       setTimeout(() => { if (isOwner && my === gen) connect().catch((e) => log('connect failed', e.message)); }, wait);
     }
   });
-  sock.ev.on('groups.update', (ups) => ups.forEach((g) => g.subject && groupNames.set(g.id, g.subject)));
+  sock.ev.on('groups.update', (ups) => { ups.forEach((g) => g.subject && groupNames.set(g.id, g.subject)); if (my === gen) tidy(); });
   sock.ev.on('messages.upsert', async ({ messages }) => {
     if (my !== gen) return;
     for (const m of messages) { try { await handle(m); } catch (e) { log('message error', e.message); } }
@@ -252,13 +346,17 @@ const OWNER_FILE = path.join(DATA, '.owner');
 const STATE_FILE = path.join(DATA, '.state.json');
 const CMD_FILE = path.join(DATA, '.device-cmd');
 const STALE_MS = 30000;
+// The owner touches this file while WhatsApp is connected. Short breaks (restarts, handovers) are normal.
+const CONNECTED_FILE = path.join(DATA, '.connected');
+const DOWN_AFTER_MS = 5 * 60000, STARTED = Date.now();
+function lastConnected() { try { return fs.statSync(CONNECTED_FILE).mtimeMs; } catch { return 0; } }
 let isOwner = false, ticking = false;
-const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const claim = () => { const t = OWNER_FILE + '.' + ME_ID; fs.writeFileSync(t, JSON.stringify({ id: ME_ID, pid: process.pid, beat: Date.now() })); fs.renameSync(t, OWNER_FILE); };
 function shareState() {
   try { fs.writeFileSync(STATE_FILE + '.' + ME_ID, JSON.stringify({ ...state, seq, lastSavedAt, beat: Date.now() })); fs.renameSync(STATE_FILE + '.' + ME_ID, STATE_FILE); } catch {}
 }
 function currentState() {
+  if (WA_OFF) return { status: 'off', qr: null, me: null, since: null, error: null, seq, lastSavedAt };
   if (isOwner) return { ...state, seq, lastSavedAt };
   const s = readJSON(STATE_FILE);
   if (!s || Date.now() - s.beat > STALE_MS) return { status: 'starting', qr: null, me: null, since: null, error: null, seq: 0, lastSavedAt: null };
@@ -274,6 +372,7 @@ async function ownerTick() {
         isOwner = false; gen++; try { sock?.end(undefined); } catch {} sock = null; return;
       }
       claim(); shareState();
+      if (state.status === 'connected') fs.writeFileSync(CONNECTED_FILE, '');
       const cmd = readJSON(CMD_FILE);
       if (cmd) { fs.rmSync(CMD_FILE, { force: true }); if (Date.now() - cmd.at < 60000) await deviceAction(cmd.action); }
       return;
@@ -285,6 +384,7 @@ async function ownerTick() {
     const again = readJSON(OWNER_FILE);
     if (!again || again.id !== ME_ID) return;
     isOwner = true;
+    loadSeen(); // the previous copy may have saved messages since this one started
     log('this copy now holds the WhatsApp connection (pid ' + process.pid + ')');
     connect().catch((e) => { state.status = 'error'; state.error = e.message; log('connect failed', e.message); });
   } catch (e) { log('owner check:', e.message); } finally { ticking = false; }
@@ -325,13 +425,18 @@ const tokenOk = (req) => {
   if (!t && /^Bearer /i.test(req.headers.authorization || '')) t = req.headers.authorization.slice(7).trim();
   return !!API_TOKEN && t.length === API_TOKEN.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(API_TOKEN));
 };
-const fails = new Map(); // ip -> [count, until]
+const limiter = loginLimiter(path.join(DATA, '.login-fails.json'));
 
 const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(body)); };
 const page = (res, file) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'" });
   res.end(fs.readFileSync(path.join(HERE, 'public', file)));
+};
+const readJson = async (req) => {
+  const parts = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > 1e5) throw new UserError('That is too long'); parts.push(c); }
+  try { return JSON.parse(Buffer.concat(parts).toString('utf8')) || {}; } catch { throw new UserError('Bad request'); }
 };
 const readBody = (req) => new Promise((ok) => { let b = ''; req.on('data', (d) => { b += d; if (b.length > 1e4) req.destroy(); }); req.on('end', () => ok(b)); });
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.pdf': 'application/pdf' };
@@ -346,17 +451,23 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/health') { const st = currentState(); return json(res, 200, { ok: true, whatsapp: st.status, last_message_saved: st.lastSavedAt }); }
 
+    // For an uptime monitor: 503 once WhatsApp has been disconnected for 5 minutes.
+    if (url.pathname === '/health/whatsapp') {
+      const last = lastConnected();
+      const ok = Date.now() - (last || STARTED) < DOWN_AFTER_MS;
+      return json(res, ok ? 200 : 503, { ok, whatsapp: currentState().status, last_connected: last ? new Date(last).toISOString() : null });
+    }
+
     if (url.pathname === '/login' && req.method === 'POST') {
-      const f = fails.get(ip);
-      if (f && f[0] >= 5 && f[1] > Date.now()) { res.writeHead(302, { Location: '/?wait=1' }); return res.end(); }
       const pw = new URLSearchParams(await readBody(req)).get('password') || '';
+      // checked after the body has arrived, so many tries at once can't slip past the count
+      if (limiter.blocked(ip)) { res.writeHead(302, { Location: '/?wait=1' }); return res.end(); }
       const ok = PASSWORD && pw.length === PASSWORD.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PASSWORD));
       if (ok) {
-        fails.delete(ip);
+        limiter.ok(ip);
         res.writeHead(302, { Location: '/', 'Set-Cookie': `wa_s=${encodeURIComponent(makeSession())}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800` });
       } else {
-        const c = (f && f[1] > Date.now() ? f[0] : 0) + 1;
-        fails.set(ip, [c, Date.now() + 10 * 60000]);
+        limiter.fail(ip);
         res.writeHead(302, { Location: '/?wrong=1' });
       }
       return res.end();
@@ -371,9 +482,34 @@ const server = http.createServer(async (req, res) => {
     if (act) {
       if (req.method !== 'POST') return json(res, 405, { error: 'Use POST' });
       if (!loggedIn || req.headers['x-wa-action'] !== '1') return json(res, 401, { error: 'Sign in first' });
+      if (WA_OFF) return json(res, 409, { error: 'WhatsApp is turned off on this server' });
       if (isOwner) await deviceAction(act[1]);
       else fs.writeFileSync(CMD_FILE, JSON.stringify({ action: act[1], at: Date.now() }));
       return json(res, 200, { ok: true, action: act[1] });
+    }
+
+    // agents, group AI settings and typed replies: signed-in users only (not the app token)
+    const ai = /^\/api\/(agents|agents\/delete|group|reply)$/.exec(url.pathname)?.[1];
+    if (ai) {
+      if (!loggedIn) return json(res, 401, { error: 'Sign in first' });
+      try {
+        if (req.method === 'GET') {
+          if (ai === 'agents') return json(res, 200, { agents: replies.agents(), hasKey: !!liveSetting('CLAUDE_API_KEY') });
+          if (ai === 'group') { const jid = jidFor(url.searchParams.get('group')); return json(res, 200, { ...replies.settings(jid), status: replies.status(jid) }); }
+          const st = ai === 'reply' && replies.replyStatus(url.searchParams.get('id') || '');
+          return st ? json(res, 200, st) : json(res, 404, { error: 'Not found' });
+        }
+        if (req.method !== 'POST' || req.headers['x-wa-action'] !== '1') return json(res, 405, { error: 'Use POST' });
+        const b = await readJson(req);
+        if (ai === 'agents') return json(res, 200, replies.saveAgent(b));
+        if (ai === 'agents/delete') { replies.deleteAgent(String(b.id || '')); return json(res, 200, { ok: true }); }
+        if (ai === 'group') return json(res, 200, replies.saveGroup(jidFor(b.group), b));
+        if (currentState().status !== 'connected') throw new UserError('WhatsApp is not connected');
+        return json(res, 200, { id: replies.queueReply(jidFor(b.group), b.text) });
+      } catch (e) {
+        if (e instanceof UserError) return json(res, 400, { error: e.message });
+        throw e;
+      }
     }
 
     if (!loggedIn && !tokenOk(req)) return json(res, 401, { error: 'Missing or wrong token' });
@@ -427,5 +563,9 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+loadSeen();
 server.listen(PORT, () => log(`web on port ${PORT}, data in ${DATA}`));
-if (!process.env.NO_WHATSAPP) { ownerTick(); setInterval(ownerTick, 5000); }
+if (!WA_OFF) {
+  ownerTick(); setInterval(ownerTick, 5000);
+  setInterval(() => { if (isOwner && state.status === 'connected') replies.tick().catch((e) => log('replies:', e.message)); }, 1500);
+}

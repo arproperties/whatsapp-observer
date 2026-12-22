@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "observer-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["DATA_DIR=./data", "VIEWER_PASSWORD=test", "API_TOKEN=test", "SESSION_SECRET=test", "PORT=3210", "node", "server.js"],
+      "port": 3210
+    }
+  ]
+}

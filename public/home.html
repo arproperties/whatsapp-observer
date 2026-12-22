@@ -75,13 +75,32 @@
   .empty { color: var(--muted); padding: 36px; text-align: center; background: var(--panel); border: 1px dashed var(--line); border-radius: 14px; }
   .me { color: var(--brand); }
   .muted { color: var(--muted); font-size: 13px; }
-  @media (max-width: 760px) { .wrap { grid-template-columns: 1fr; } nav { max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); } td.who { width: auto; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .panel label, .card label { font-size: 13px; font-weight: 600; color: var(--brand-dark); }
+  textarea, .field { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 14px; background: #f7faf9; color: inherit; margin: 4px 0 10px; }
+  textarea { resize: vertical; }
+  textarea:focus, .field:focus { outline: 2px solid rgba(15,118,110,.25); border-color: var(--brand); }
+  .go { height: 36px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--brand); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .go:hover { background: var(--brand-dark); } .go:disabled { opacity: .5; cursor: default; }
+  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  .switch input { appearance: none; width: 40px; height: 22px; margin: 0; border-radius: 999px; background: #cbd5d1; position: relative; cursor: pointer; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch input:checked { background: #16a34a; } .switch input:checked::after { left: 21px; }
+  .switch input:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .bad { color: #b42318; }
+  .agent { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+  .agent div { min-width: 0; flex: 1; } .agent p { margin: 2px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .agent button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer; color: inherit; }
+  #agents .card { max-height: 90vh; overflow-y: auto; }
+  @media (max-width: 760px) { header { flex-wrap: wrap; } .pill { order: 9; margin-left: 0; } .wrap { grid-template-columns: 1fr; } nav { max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); } td.who { width: auto; } }
 </style>
 </head>
 <body>
 <header>
   <h1>WhatsApp groups</h1>
   <span class="pill" id="pill"><i></i><span id="pilltext">Checking…</span></span>
+  <button class="linkbtn" id="openagents" type="button">AI agents</button>
   <button class="linkbtn" id="openlink" type="button">WhatsApp link</button>
   <a href="/logout">Sign out</a>
 </header>
@@ -95,7 +114,7 @@
     <div class="card">
       <button class="close" id="closelink" type="button" aria-label="Close">×</button>
       <div class="connected" id="isconn" style="display:none"><span class="tick">✓</span><div><b>WhatsApp is connected</b><div class="muted" id="conninfo"></div></div></div>
-      <div class="connected" id="waiting" style="display:none"><span class="tick" style="background:#f1f5f4;color:var(--muted)">…</span><div><b style="color:var(--ink)">Getting a QR code ready</b><div class="muted">This takes a few seconds.</div></div></div>
+      <div class="connected" id="waiting" style="display:none"><span class="tick" style="background:#f1f5f4;color:var(--muted)">…</span><div><b style="color:var(--ink)" id="waittitle">Getting a QR code ready</b><div class="muted" id="waittext">This takes a few seconds.</div></div></div>
       <div class="qr" id="qrbox" style="display:none">
         <img id="qrimg" alt="WhatsApp QR code">
         <div>
@@ -125,6 +144,40 @@
       <select id="date" aria-label="Day"></select>
       <input id="q" placeholder="Search messages" aria-label="Search messages">
       <a class="btn" id="dl" href="#" download>Download CSV</a>
+    </div>
+    <section class="panel" id="aipanel" style="display:none" aria-label="AI replies for this group">
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="aion" role="switch"> <span id="aionlabel">AI replies off</span></label>
+        <select id="aiagent" aria-label="Agent for this group"></select>
+        <label class="muted" style="font-weight:400"><input type="checkbox" id="aiown"> Also answer messages from the linked phone</label>
+        <span class="muted" id="aistatus" role="status"></span>
+      </div>
+      <details id="rulesbox" style="margin-top:10px">
+        <summary class="muted" style="cursor:pointer">Rules for this group</summary>
+        <textarea id="airules" rows="4" maxlength="4000" aria-label="Rules for this group" placeholder="For example: Only reply when someone reports a problem or asks a question."></textarea>
+        <button class="go" id="saverules" type="button">Save rules</button>
+      </details>
+    </section>
+    <form class="panel" id="replyform" style="display:none">
+      <label for="replytext">Reply yourself</label>
+      <textarea id="replytext" rows="2" maxlength="4000" placeholder="Write a message to this group"></textarea>
+      <div class="row"><button class="go" id="sendreply">Send to WhatsApp</button><span class="muted" id="replystatus" role="status"></span></div>
+    </form>
+    <div class="modal" id="agents" role="dialog" aria-modal="true" aria-label="AI agents">
+      <div class="card">
+        <button class="close" id="closeagents" type="button" aria-label="Close">×</button>
+        <h2 style="font-size:18px;margin:0 0 4px">AI agents</h2>
+        <p class="muted bad" id="nokey" style="display:none">No Claude key on this server yet, so agents can't reply. Add CLAUDE_API_KEY to settings.json in the data folder.</p>
+        <div id="agentlist"></div>
+        <form id="agentform" style="margin-top:16px">
+          <h3 style="font-size:15px;margin:0 0 8px" id="agentformtitle">New agent</h3>
+          <label for="agentname">Name</label>
+          <input class="field" id="agentname" maxlength="60" required>
+          <label for="agentpersona">Persona</label>
+          <textarea id="agentpersona" rows="7" maxlength="8000" required placeholder="Who the agent is, what it knows, what it should help with and how it should talk."></textarea>
+          <div class="row"><button class="go">Save agent</button><button type="button" class="linkbtn" id="newagent" style="display:none">Cancel</button><span class="muted" id="agentstatus" role="status"></span></div>
+        </form>
+      </div>
     </div>
     <div id="list"><div class="empty">Pick a group on the left. New messages appear here by themselves.</div></div>
   </main>
@@ -158,7 +211,7 @@ async function poll() {
     const pill = $('pill');
     pill.className = 'pill ' + (s.status === 'connected' ? 'ok' : s.status === 'qr' || s.status === 'logged_out' ? 'warn' : '');
     $('pilltext').textContent = s.status === 'connected' ? 'Connected' + (s.me ? ' · +' + s.me : '')
-      : s.status === 'qr' ? 'Scan the QR code to link' : s.status === 'reconnecting' ? 'Reconnecting…' : s.status === 'logged_out' ? 'Logged out · new QR coming' : 'Starting…';
+      : s.status === 'qr' ? 'Scan the QR code to link' : s.status === 'reconnecting' ? 'Reconnecting…' : s.status === 'logged_out' ? 'Logged out · new QR coming' : s.status === 'off' ? 'WhatsApp is off' : 'Starting…';
     const linked = s.status === 'connected';
     $('openlink').textContent = linked ? 'WhatsApp link' : 'Link WhatsApp';
     $('openlink').classList.toggle('need', !linked);
@@ -167,8 +220,12 @@ async function poll() {
     $('qrbox').style.display = !linked && s.qr ? '' : 'none';
     $('waiting').style.display = !linked && !s.qr ? '' : 'none';
     $('actions-on').style.display = linked ? '' : 'none';
-    $('actions-off').style.display = linked ? 'none' : '';
+    const off = s.status === 'off';
+    $('waittitle').textContent = off ? 'WhatsApp is turned off on this server' : 'Getting a QR code ready';
+    $('waittext').textContent = off ? 'Start it without NO_WHATSAPP to link a phone.' : 'This takes a few seconds.';
+    $('actions-off').style.display = linked || off ? 'none' : '';
     if (s.qr) $('qrimg').src = s.qr;
+    if (cur && linked) loadStatus();
     if (s.seq !== lastSeq) { lastSeq = s.seq; await loadGroups(); if (cur) await loadDay(true); }
   } catch {}
 }
@@ -215,6 +272,7 @@ function pick(name) {
   fillDates(false);
   drawGroups();
   loadDay(false);
+  loadAi();
 }
 async function loadDay(live) {
   if (!cur || !$('date').value) { $('list').innerHTML = '<div class="empty">No messages.</div>'; return; }
@@ -264,10 +322,120 @@ document.querySelectorAll('[data-act]').forEach((b) => b.onclick = async () => {
   } catch {}
   setTimeout(() => { document.querySelectorAll('[data-act]').forEach((x) => x.disabled = false); poll(); }, 2500);
 });
+// ---------------- AI agents and replies ----------------
+let agents = [], ai = null;
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-WA-Action': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/'; throw new Error('Sign in first'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'That did not work. Try again.');
+  return j;
+}
+const say = (id, text, bad) => { $(id).textContent = text; $(id).classList.toggle('bad', !!bad); };
+async function loadAgents() {
+  const r = await (await get('/api/agents')).json();
+  agents = r.agents;
+  $('nokey').style.display = r.hasKey ? 'none' : '';
+  const box = $('agentlist'); box.textContent = '';
+  if (!agents.length) box.append(el('p', { className: 'muted', textContent: 'No agents yet. Create the first one below, then choose it in a group.' }));
+  for (const a of agents) {
+    const edit = el('button', { type: 'button', textContent: 'Edit' }), del = el('button', { type: 'button', className: 'bad', textContent: 'Delete' });
+    edit.onclick = () => editAgent(a);
+    del.onclick = async () => {
+      if (!confirm(`Delete "${a.name}"? AI replies turn off in every group that uses it.`)) return;
+      try { await post('/api/agents/delete', { id: a.id }); editAgent(null); await loadAgents(); if (cur) loadAi(); } catch (e) { say('agentstatus', e.message, true); }
+    };
+    box.append(el('div', { className: 'agent' }, [el('div', {}, [el('b', { textContent: a.name }), el('p', { className: 'muted', textContent: a.persona })]), edit, del]));
+  }
+}
+let editing = null;
+function editAgent(a) {
+  editing = a;
+  $('agentformtitle').textContent = a ? 'Edit agent' : 'New agent';
+  $('agentname').value = a ? a.name : ''; $('agentpersona').value = a ? a.persona : '';
+  $('newagent').style.display = a ? '' : 'none';
+  say('agentstatus', '');
+  if (a) $('agentname').focus();
+}
+$('newagent').onclick = () => editAgent(null);
+$('agentform').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await post('/api/agents', { id: editing ? editing.id : '', name: $('agentname').value, persona: $('agentpersona').value });
+    editAgent(null); say('agentstatus', 'Saved'); await loadAgents(); if (cur) drawAi();
+  } catch (err) { say('agentstatus', err.message, true); }
+};
+$('openagents').onclick = () => { $('agents').classList.add('open'); editAgent(null); loadAgents(); };
+$('closeagents').onclick = () => $('agents').classList.remove('open');
+
+const statusText = (s) => (s ? `${new Date(s.at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit' })} · ${s.text}` : '');
+async function loadAi() {
+  const name = cur.group;
+  ai = null; $('aipanel').style.display = $('replyform').style.display = 'none';
+  $('replytext').value = ''; say('replystatus', '');
+  await loadAgents();
+  const r = await get('/api/group?group=' + enc(name)), j = await r.json();
+  if (!cur || cur.group !== name) return;
+  $('aipanel').style.display = '';
+  $('aion').disabled = $('aiown').disabled = $('aiagent').disabled = !r.ok;
+  $('rulesbox').style.display = r.ok ? '' : 'none';
+  if (!r.ok) { $('aiagent').textContent = ''; $('aion').checked = false; $('aionlabel').textContent = 'AI replies off'; say('aistatus', j.error, true); return; }
+  ai = j; $('replyform').style.display = '';
+  $('airules').value = ai.rules; $('rulesbox').open = !!ai.rules;
+  drawAi();
+}
+function drawAi() {
+  if (!ai) return;
+  const sel = $('aiagent'); sel.textContent = '';
+  sel.append(el('option', { value: '', textContent: agents.length ? 'Choose an agent' : 'No agents yet' }));
+  agents.forEach((a) => sel.append(el('option', { value: a.id, textContent: a.name })));
+  sel.value = ai.agentId;
+  $('aiown').checked = ai.own; $('aion').checked = ai.on; $('aionlabel').textContent = ai.on ? 'AI replies on' : 'AI replies off';
+  say('aistatus', statusText(ai.status));
+}
+async function loadStatus() {
+  const name = cur.group;
+  if (!ai) return;
+  const r = await get('/api/group?group=' + enc(name)); if (!r.ok) return;
+  const j = await r.json();
+  if (ai && cur.group === name && j.status && j.status.at !== (ai.status || {}).at) { ai.status = j.status; say('aistatus', statusText(ai.status)); }
+}
+async function saveAi(change, done) {
+  const name = cur.group;
+  try {
+    const j = await post('/api/group', { group: name, agentId: ai.agentId, rules: ai.rules, on: ai.on, own: ai.own, ...change });
+    if (cur.group !== name) return;
+    ai = { ...j, status: ai.status }; drawAi(); if (done) say('aistatus', done);
+  } catch (e) { if (cur.group === name) { drawAi(); say('aistatus', e.message, true); } }
+}
+$('aion').onchange = () => saveAi({ on: $('aion').checked });
+$('aiown').onchange = () => saveAi({ own: $('aiown').checked });
+$('aiagent').onchange = () => saveAi({ agentId: $('aiagent').value, on: ai.on && !!$('aiagent').value });
+$('saverules').onclick = () => saveAi({ rules: $('airules').value }, 'Rules saved');
+$('replyform').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = cur.group, text = $('replytext').value;
+  if (!text.trim()) return;
+  $('sendreply').disabled = true; say('replystatus', 'Sending…');
+  let result = ['Still waiting for WhatsApp. Check the group before sending it again.', true];
+  try {
+    const { id } = await post('/api/reply', { group: name, text });
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const s = await (await get('/api/reply?id=' + id)).json();
+      if (s.status === 'sent') { result = ['Sent', false]; break; }
+      if (s.status === 'failed') { result = [s.error, true]; break; }
+    }
+  } catch (err) { result = [err.message || 'Could not send', true]; }
+  $('sendreply').disabled = false;
+  if (cur.group !== name) return;
+  if (!result[1] && $('replytext').value === text) $('replytext').value = '';
+  say('replystatus', ...result);
+};
 $('openlink').onclick = () => { $('link').classList.add('open'); poll(); };
 $('closelink').onclick = () => $('link').classList.remove('open');
 $('link').onclick = (e) => { if (e.target === $('link')) $('link').classList.remove('open'); };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('link').classList.remove('open'); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('link').classList.remove('open'); $('agents').classList.remove('open'); } });
 $('gsearch').oninput = drawGroups;
 $('date').onchange = () => loadDay(false);
 $('q').oninput = () => drawRows(null);
