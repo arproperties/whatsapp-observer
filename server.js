@@ -131,7 +131,7 @@ function describe(c) {
 
 async function groupName(jid) {
   if (!groupNames.get(jid)) {
-    try { const md = await sock.groupMetadata(jid); if (md?.subject) { groupNames.set(jid, md.subject); shareNames(); } } catch {}
+    try { const md = await sock.groupMetadata(jid); if (md?.subject) { groupNames.set(jid, md.subject); shareNames(); syncAgents(); } } catch {}
   }
   return groupFolder(jid, groupNames.get(jid)); // the group's number until the name is known; tidy() fixes it later
 }
@@ -147,9 +147,13 @@ function jidFor(folder) {
   if (!jids.length) throw new UserError('This group is not on the linked WhatsApp number.');
   return jids[0];
 }
+// Each group has its own AI agent, named after it (see replies.js). Made here when a group's name becomes known.
+function syncAgents() {
+  try { if (replies.syncAgents(Object.fromEntries(groupNames))) log('agents: one per group, updated'); } catch (e) { log('agents:', e.message); }
+}
 function tidy() {
   if (!isOwner) return;
-  shareNames();
+  shareNames(); syncAgents();
   try {
     const done = tidyGroups(GROUPS, path.join(DATA, 'tidied'), groupNames);
     if (done.length) { seq++; log('group folders named:', done.join('; ')); }
@@ -237,7 +241,7 @@ async function save(m, id) {
     d.type, d.body, d.media ? 'true' : 'false', mediaFile, d.quoted || '', id,
   ], id);
 
-  replies.onMessage(jid, { id, when: when.getTime(), fromMe, type: d.type, body: d.body, mediaFile });
+  replies.onMessage(jid, { id, when: when.getTime(), fromMe, type: d.type, body: d.body, mediaFile, name: m.pushName || (fromMe ? 'You' : ''), group });
 
   queuePush({ id, chat: group, from_name: m.pushName || '', from_number: senderNumber.startsWith('lid:') ? '' : senderNumber,
     sent_at: when.toISOString(), text: d.body, attachments: [] });
@@ -265,8 +269,19 @@ function chatContext(jid, ids) {
   }
   return { group, context: all.filter((m) => !want.has(m.id)).slice(-30), fresh, images };
 }
+// The last week of a group's chat, for learning its rules: text only.
+function chatHistory(jid) {
+  const group = groupFolder(jid, groupNames.get(jid)), dir = path.join(GROUPS, group), rows = [];
+  for (let i = 6; i >= 0; i--) {
+    const file = path.join(dir, `${localDay(new Date(Date.now() - i * 864e5))}.csv`);
+    if (fs.existsSync(file)) rows.push(...parseCsv(fs.readFileSync(file, 'utf8')).slice(1).filter((r) => (r[9] || '').includes(`_${jid}_`)));
+  }
+  const messages = rows.map((r) => ({ time: r[0], name: r[1], fromMe: r[3] === 'true', type: r[4], body: (r[5] || '').slice(0, 1500) }))
+    .filter((m) => m.body.trim()).sort((a, b) => a.time.localeCompare(b.time)).slice(-3000); // small talk is dropped in replies.js, then the newest 400 are read
+  return { group, messages };
+}
 const replies = createReplies({
-  data: DATA, log, context: chatContext,
+  data: DATA, log, context: chatContext, history: chatHistory,
   active: () => isOwner && state.status === 'connected',
   dailyLimit: () => Number(liveSetting('AI_DAILY_LIMIT')) || 300,
   ai: () => { const key = liveSetting('CLAUDE_API_KEY'); return key ? claude({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6' }) : null; },
@@ -439,6 +454,14 @@ const readJson = async (req) => {
   try { return JSON.parse(Buffer.concat(parts).toString('utf8')) || {}; } catch { throw new UserError('Bad request'); }
 };
 const readBody = (req) => new Promise((ok) => { let b = ''; req.on('data', (d) => { b += d; if (b.length > 1e4) req.destroy(); }); req.on('end', () => ok(b)); });
+// Instrument Serif (SIL Open Font License), served from here because the page's security rules allow no outside fonts.
+const FONTS = {
+  '/fonts/instrument-serif.woff2': path.join(HERE, 'public', 'fonts', 'instrument-serif.woff2'),
+  '/fonts/instrument-serif-italic.woff2': path.join(HERE, 'public', 'fonts', 'instrument-serif-italic.woff2'),
+};
+const SCRIPTS = {
+  '/fx.js': path.join(HERE, 'public', 'fx.js'),
+};
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.pdf': 'application/pdf' };
 
 // ---------------- web: routes ----------------
@@ -476,6 +499,17 @@ const server = http.createServer(async (req, res) => {
 
     const loggedIn = sessionOk(req);
     if (url.pathname === '/') return page(res, loggedIn ? 'home.html' : 'login.html');
+    // the page's shared effects script (no secrets in it)
+    const asset = SCRIPTS[url.pathname];
+    if (asset) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      return fs.createReadStream(asset).pipe(res);
+    }
+    const font = FONTS[url.pathname];
+    if (font) {
+      res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
+      return fs.createReadStream(font).pipe(res);
+    }
 
     // device actions: signed-in users only (not the app token), POST with a same-site header
     const act = /^\/api\/device\/(reconnect|unlink|forget)$/.exec(url.pathname);
@@ -489,12 +523,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     // agents, group AI settings and typed replies: signed-in users only (not the app token)
-    const ai = /^\/api\/(agents|agents\/delete|group|reply)$/.exec(url.pathname)?.[1];
+    const ai = /^\/api\/(agents|agents\/delete|group|learn|reply|journeys)$/.exec(url.pathname)?.[1];
     if (ai) {
       if (!loggedIn) return json(res, 401, { error: 'Sign in first' });
       try {
         if (req.method === 'GET') {
-          if (ai === 'agents') return json(res, 200, { agents: replies.agents(), hasKey: !!liveSetting('CLAUDE_API_KEY') });
+          if (ai === 'agents') {
+            const names = readJSON(NAMES_FILE) || {};
+            return json(res, 200, { agents: replies.agentsView((jid) => groupFolder(jid, names[jid])), hasKey: !!liveSetting('CLAUDE_API_KEY') });
+          }
+          if (ai === 'journeys') return json(res, 200, replies.journeys());
           if (ai === 'group') { const jid = jidFor(url.searchParams.get('group')); return json(res, 200, { ...replies.settings(jid), status: replies.status(jid) }); }
           const st = ai === 'reply' && replies.replyStatus(url.searchParams.get('id') || '');
           return st ? json(res, 200, st) : json(res, 404, { error: 'Not found' });
@@ -504,6 +542,7 @@ const server = http.createServer(async (req, res) => {
         if (ai === 'agents') return json(res, 200, replies.saveAgent(b));
         if (ai === 'agents/delete') { replies.deleteAgent(String(b.id || '')); return json(res, 200, { ok: true }); }
         if (ai === 'group') return json(res, 200, replies.saveGroup(jidFor(b.group), b));
+        if (ai === 'learn') return json(res, 200, await replies.learn(jidFor(b.group)));
         if (currentState().status !== 'connected') throw new UserError('WhatsApp is not connected');
         return json(res, 200, { id: replies.queueReply(jidFor(b.group), b.text) });
       } catch (e) {

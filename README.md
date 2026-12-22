@@ -12,7 +12,9 @@ Live: https://wa.saifholdinggroup.com (Hostinger Node.js hosting, runs 24/7).
 | `replies.js` | AI agents, per-group reply settings, and sending replies typed on the page |
 | `lib.js` | File helpers: CSVs, attachments, group folders, sign-in limits |
 | `test/` | Tests: `npm test` (no WhatsApp needed) |
-| `public/home.html` | The viewer: groups (newest first), messages per day, search, CSV download, "Link WhatsApp" popup (QR, Reconnect, Unlink, Forget login) |
+| `public/home.html` | The viewer: every group's agent in a rail on the left; when a message arrives its agent flies to the centre and the message's journey runs through a left-to-right pipeline (received → saved → small-talk filter → pause → quick check → writing → sent). Today's timeline, and why the AI answered or not. Groups open in a side panel with AI settings, typed replies, messages per day, search and CSV download. "Link WhatsApp" popup (QR, Reconnect, Unlink, Forget login) |
+| `public/fx.js` | Shared look and effects: serif headings, film grain, glass, pill and magnetic buttons, blur-up reveals, scrambling labels, tilt with glare, glowing cursor, circle reveals. Off with "reduce motion" |
+| `public/fonts/` | Instrument Serif (SIL Open Font License), served from here because the page allows no outside fonts |
 | `public/login.html` | Sign-in page |
 
 ## Run locally
@@ -52,7 +54,8 @@ Never commit real values.
 - `groups/<group>/<YYYY-MM-DD>.csv`: messages, Dubai time
 - `groups/<group>/media/`: attachments (25 MB limit each)
 - `auth/`: WhatsApp login. **Deleting it logs WhatsApp out.**
-- `agents.json`, `group-ai.json`: agents, and each group's agent, rules and on/off switch
+- `agents.json`, `group-ai.json`: agents, and each group's agent, rules, on/off and keep-learning switches
+- `journeys.json`: what happened to each recent group message (steps, outcome, the AI's reason), for the live page. Last 400, at most 3 days
 - `ai-queue/`, `ai-status.json`, `ai-usage.json`, `outbox/`: messages waiting for the AI, its last result per group, today's count, typed replies
 - `.groups.json`: WhatsApp group numbers and names
 - `pending-media/`: attachments that failed to download; tried again for about a day and a half
@@ -67,11 +70,13 @@ On Hostinger: `domains/wa.saifholdinggroup.com/data/` (not reachable from the we
 
 ## AI replies
 
-An agent has a name and a persona. Each group has its own agent, rules and on/off switch; every group starts **off**. Private chats are never read or answered.
+An agent has a name and, optionally, a persona. Each group has its own agent, rules and on/off switch; every group starts **off**. Private chats are never read or answered.
 
-"ok", emojis, stickers and voice notes are skipped for free. Other messages wait for an 8 second pause, then a small model (Claude Haiku 5.5) checks whether they relate to the agent, and only then does the main model write a reply or decide none is needed. AI replies end with `AI Reply`; replies typed on the page don't. Anyone in the group can get an answer, including the linked phone. With "Also answer messages from the linked phone" unticked, a message typed there cancels the AI reply instead (a person answered). Messages this app sends are never answered. At most 20 AI replies per group per hour.
+Rules don't have to be written by hand. **Learn from chat** reads the group's last week (text only, newest 400 messages; an "ok boss" or "noted" is kept under the message it answers, so the AI sees approvals and accepted instructions, and greetings that answer nothing are left out) and drafts rules: what the group is for, who handles what, recurring questions and how the team answers them, tone, and when to stay quiet. The draft is only used once you save it. **Keep learning** redoes this by itself once a day and saves the result straight away, so check the rules now and then: with it on, what people write in the group shapes the agent's rules. Each learning run counts toward `AI_DAILY_LIMIT`.
 
-Recent messages, sender names and pictures of a group with AI on are sent to Anthropic (the Claude API).
+Small talk ("ok", "okay boss", "noted sir 👍", "good morning all", "thanks bro"), emojis, stickers and voice notes are skipped for free. A lone "yes" or "no" is still checked, since it can answer the agent. Other messages wait for a pause (click the Pause node on the page to set it per group: quiet time 5–30 s, default 8 s, and an optional head start of 1–5 minutes in which a person can answer first; the AI then reads that answer and stays quiet), then a small model (Claude Haiku 5.5) checks whether they relate to the agent, and only then does the main model write a reply or decide none is needed. Replies carry no "AI Reply" label. The app remembers a fingerprint of everything it sends (`sent.json`, 3 days), so no copy of the app ever answers its own messages. Anyone in the group can get an answer, including the linked phone. With "Also answer messages from the linked phone" unticked, a message typed there cancels the AI reply instead (a person answered). Messages this app sends are never answered. At most 5 AI replies per group per hour.
+
+Recent messages, sender names and pictures of a group with AI on, and the last week of a group's chat when its rules are learned, are sent to Anthropic (the Claude API).
 
 ## API
 

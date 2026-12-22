@@ -7,28 +7,42 @@ import http from 'node:http';
 import { createReplies, claude, worthChecking, signed } from '../replies.js';
 
 const J = '120363000000000001@g.us';
-function setup({ related = true, reply = { reply: true, message: 'Hello', reason: 'asked' }, during, active = () => true, sendFails, limit = 300 } = {}) {
-  const sent = [], calls = { related: 0, reply: 0 }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
+function setup({ related = true, reply = { reply: true, message: 'Hello', reason: 'asked' }, during, active = () => true, sendFails, limit = 300, learned = 'Answer questions about the site.', chat = [{ time: 't', name: 'A', type: 'chat', body: 'site question' }] } = {}) {
+  const sent = [], calls = { related: 0, reply: 0, learn: 0 }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
   const r = createReplies({
     data, active, dailyLimit: () => limit,
     send: async (jid, text) => { if (sendFails) throw new Error('x'); sent.push([jid, text]); },
     context: (jid, ids) => ({ group: 'Dev', context: [], fresh: ids.map((id) => ({ id, time: '', name: 'A', type: 'chat', body: 'q' })), images: [] }),
-    ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; during?.(r); return reply; } }),
+    history: () => ({ group: 'Dev', messages: chat }),
+    ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; during?.(r); return reply; },
+      learn: async (input) => { calls.learn++; calls.learnInput = input; return { rules: learned }; } }),
   });
   const agent = r.saveAgent({ name: 'Dev', persona: 'Helps developers' });
   r.saveGroup(J, { agentId: agent.id, rules: '', on: true, own: false });
-  return { r, sent, calls, agent };
+  return { r, sent, calls, agent, data };
 }
 const msg = (o = {}) => ({ id: 'm' + Math.random(), when: Date.now(), fromMe: false, type: 'chat', body: 'The site is down, can you help?', mediaFile: '', ...o });
 const later = () => Date.now() + 9000;
 
-test('a related message gets one signed reply, after a pause', async () => {
-  const { r, sent, calls } = setup();
+test('a related message gets one reply, after a pause, with no "AI Reply" label', async () => {
+  const { r, sent, calls } = setup({ reply: { reply: true, message: 'Hello\n\nAI Reply', reason: 'asked' } });
   r.onMessage(J, msg()); r.onMessage(J, msg());
   await r.tick(); assert.equal(calls.related, 0);
   await r.tick(later()); await r.tick(later());
-  assert.deepEqual(sent, [[J, 'Hello\n\nAI Reply']]);
+  assert.deepEqual(sent, [[J, 'Hello']]);
   assert.equal(calls.related, 1);
+});
+test('another copy of the app (same data folder) never answers our own reply', async () => {
+  const { r, sent, calls, data } = setup(); r.saveGroup(J, { agentId: r.agents()[0].id, on: true, own: true });
+  r.onMessage(J, msg()); await r.tick(later());
+  assert.equal(sent.length, 1);
+  const other = createReplies({ data, send: async () => {}, context: () => ({ group: 'Dev', context: [], fresh: [], images: [] }),
+    ai: () => ({ related: async () => { calls.related++; return true; }, reply: async () => ({ reply: true, message: 'x', reason: '' }) }) });
+  const before = other.journeys().list.length;
+  other.onMessage(J, msg({ fromMe: true, body: sent[0][1] }));
+  await other.tick(later());
+  assert.equal(calls.related, 1);
+  assert.equal(other.journeys().list.length, before);
 });
 test('unrelated messages never reach the main model', async () => {
   const { r, sent, calls } = setup({ related: false });
@@ -71,8 +85,8 @@ test('messages from the linked phone are answered only when allowed, and never o
   assert.equal(sent.length, 2);
 });
 test('limits: per hour and per day', async () => {
-  const a = setup(); for (let i = 0; i < 25; i++) { a.r.onMessage(J, msg()); await a.r.tick(later()); }
-  assert.equal(a.sent.length, 20);
+  const a = setup(); for (let i = 0; i < 8; i++) { a.r.onMessage(J, msg()); await a.r.tick(later()); }
+  assert.equal(a.sent.length, 5);
   const b = setup({ limit: 2 }); for (let i = 0; i < 5; i++) { b.r.onMessage(J, msg()); await b.r.tick(later()); }
   assert.equal(b.sent.length, 2);
 });
@@ -88,7 +102,8 @@ test('deleting an agent turns its groups off; AI needs an agent', () => {
   const { r, agent } = setup(); r.deleteAgent(agent.id);
   assert.equal(r.settings(J).on, false);
   assert.throws(() => r.saveGroup(J, { on: true }), /Choose an agent/);
-  assert.throws(() => r.saveAgent({ name: 'x' }), /both/);
+  assert.throws(() => r.saveAgent({ persona: 'x' }), /name/);
+  assert.equal(r.saveAgent({ name: 'Just a name' }).persona, ''); // the persona is optional
 });
 test('Claude requests carry the persona, rules and chat, and bad answers are refused', async () => {
   const seen = []; let stop = 'end_turn';
@@ -104,4 +119,185 @@ test('Claude requests carry the persona, rules and chat, and bad answers are ref
   for (const j of seen) { assert.match(j.system, /PERSONA[\s\S]*RULES/); assert.match(JSON.stringify(j.messages), /BODY/); }
   stop = 'refusal'; await assert.rejects(c.reply(input), /no usable answer/);
   srv.close(); delete process.env.ANTHROPIC_BASE_URL;
+});
+
+// ---- journeys: what happened to each message, for the live page ----
+const journey = (r, id) => r.journeys().list.find((j) => j.id === id);
+test('journeys: a reply is recorded step by step, with the reason', async () => {
+  const { r } = setup({ reply: { reply: true, message: 'On it', reason: 'asked for help' } });
+  const m = msg({ name: 'Ahmed' }); r.onMessage(J, m);
+  let j = journey(r, m.id);
+  assert.equal(j.outcome, 'pending'); assert.equal(j.steps.wait.s, 'now'); assert.equal(j.name, 'Ahmed'); assert.equal(j.agent, 'Dev');
+  await r.tick(later());
+  j = journey(r, m.id);
+  assert.equal(j.outcome, 'replied'); assert.equal(j.reply, 'On it'); assert.equal(j.reason, 'asked for help');
+  assert.deepEqual(['filter', 'wait', 'relevant', 'reply'].map((k) => j.steps[k].s), ['done', 'done', 'done', 'done']);
+  assert.equal(j.hour, 1);
+  assert.equal(r.journeys().checks, 1);
+});
+test('journeys: small talk, AI off, unrelated and errors each say why', async () => {
+  const a = setup(); const ok = msg({ body: 'ok' }); a.r.onMessage(J, ok);
+  assert.equal(journey(a.r, ok.id).outcome, 'skipped');
+  a.r.saveGroup(J, { agentId: a.agent.id, on: false }); const off = msg(); a.r.onMessage(J, off);
+  assert.equal(journey(a.r, off.id).outcome, 'logged');
+  const b = setup({ related: false }); const u = msg(); b.r.onMessage(J, u); await b.r.tick(later());
+  assert.equal(journey(b.r, u.id).outcome, 'unrelated');
+  const c = setup({ during: () => { throw new Error('boom'); } }); const e = msg(); c.r.onMessage(J, e); await c.r.tick(later());
+  assert.equal(journey(c.r, e.id).outcome, 'error'); assert.equal(journey(c.r, e.id).steps.reply.s, 'fail');
+});
+test('journeys: a person answering stands the AI down', async () => {
+  const { r } = setup(); const m = msg(); r.onMessage(J, m);
+  const p = msg({ fromMe: true, body: 'I will check' }); r.onMessage(J, p);
+  assert.equal(journey(r, m.id).outcome, 'stood-down');
+  assert.equal(journey(r, p.id).outcome, 'person');
+});
+test('journeys: old messages delivered on linking (history) get no journey', () => {
+  const { r } = setup(); const old = msg({ when: Date.now() - 3600000 });
+  r.onMessage(J, old); r.onMessage(J, msg({ when: Date.now() - 3600000, fromMe: true }));
+  assert.equal(r.journeys().list.length, 0);
+});
+
+// ---- rules learned from the chat ----
+test('learn: drafts rules from the chat without saving them', async () => {
+  const { r, calls } = setup();
+  const d = await r.learn(J);
+  assert.equal(d.rules, 'Answer questions about the site.');
+  assert.equal(calls.learnInput.messages.length, 1);
+  assert.equal(r.settings(J).rules, ''); // only a draft: the manager saves it
+  await assert.rejects(setup({ chat: [] }).r.learn(J), /no messages/i);
+  await assert.rejects(setup({ limit: 0 }).r.learn(J), /limit/i);
+});
+test('keep learning: rules refresh by themselves once a day, and only when switched on', async () => {
+  const { r, calls, agent } = setup();
+  await r.tick(); assert.equal(calls.learn, 0); // switched off
+  r.saveGroup(J, { agentId: agent.id, on: true, own: false, learn: true });
+  await r.tick();
+  assert.equal(r.settings(J).rules, 'Answer questions about the site.');
+  assert.ok(r.settings(J).learnedAt > 0);
+  await r.tick(); assert.equal(calls.learn, 1); // not again the same day
+  await r.tick(Date.now() + 25 * 3600000); assert.equal(calls.learn, 2);
+  r.saveGroup(J, { agentId: agent.id, on: true, own: false, learn: true, rules: 'edited' });
+  assert.ok(r.settings(J).learnedAt > 0); // saving keeps the last learning time
+});
+test('the learn request fences the chat as data and asks for rules', async () => {
+  let seen;
+  const srv = http.createServer(async (q, s) => { let b = ''; for await (const c of q) b += c; seen = JSON.parse(b);
+    s.setHeader('content-type', 'application/json');
+    s.end(JSON.stringify({ id: 'x', type: 'message', role: 'assistant', model: seen.model, stop_reason: 'end_turn', usage: {}, content: [{ type: 'text', text: '{"rules":"R"}' }] })); });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${srv.address().port}`;
+  const out = await claude({ key: 'test', model: 'claude-opus-5-6' }).learn({ group: 'G', agent: { name: 'Dev', persona: '' }, rules: 'OLD', messages: [{ time: 't', name: 'A', type: 'chat', body: 'BODY' }] });
+  assert.equal(out.rules, 'R');
+  assert.match(JSON.stringify(seen.messages), /<chat>[\s\S]*BODY[\s\S]*<\/chat>/);
+  assert.match(JSON.stringify(seen.messages), /OLD/);
+  srv.close(); delete process.env.ANTHROPIC_BASE_URL;
+});
+
+test('small talk with "boss", "sir" and greetings is skipped; instructions are not', () => {
+  const chat = (body) => worthChecking({ type: 'chat', body });
+  for (const b of ['Okay boss', 'ok boss 👍', 'Noted sir', 'Yes boss!', 'Thank you so much boss 🙏', 'Good morning all', 'Done bro', 'Received, will do', 'Inshallah', 'تمام', 'Assalamu alaikum', 'okk boss noted'])
+    assert.equal(chat(b), false, b);
+  for (const b of ['yes', 'Ok boss, send the invoice to Ali today', 'Boss the AC in 1203 is not working', 'Good morning, is the office open Friday?', 'Done, the key is with security'])
+    assert.equal(chat(b), true, b);
+});
+test('learning keeps "ok boss" attached to the message it answers, and drops greetings', async () => {
+  const say = (name, body) => ({ time: 't', name, type: 'chat', body });
+  const { r, calls } = setup({ chat: [
+    say('Ravi', 'Good morning all'),                               // answers nothing: dropped
+    say('Ravi', 'Boss, can I give the subcontractor 10% advance?'),
+    say('Boss', 'ok boss'),                                          // approval: kept with Ravi's question
+    say('Boss', 'Send me the daily site photos by 5pm'),
+    say('Ravi', 'Noted sir 👍'), say('Ali', 'Okay boss'),            // both confirm the instruction
+    say('Boss', 'Thanks'),                                           // after his own message: dropped
+  ] });
+  await r.learn(J);
+  const got = calls.learnInput.messages;
+  assert.deepEqual(got.map((m) => m.body), ['Boss, can I give the subcontractor 10% advance?', 'Send me the daily site photos by 5pm']);
+  assert.deepEqual(got.map((m) => m.answers), [[{ name: 'Boss', body: 'ok boss' }], [{ name: 'Ravi', body: 'Noted sir 👍' }, { name: 'Ali', body: 'Okay boss' }]]);
+  await assert.rejects(setup({ chat: [say('A', 'ok boss')] }).r.learn(J), /nothing to learn/i);
+});
+test('the learning request shows who answered "ok" to what', async () => {
+  let body;
+  const srv = http.createServer((req, res) => { let s = ''; req.on('data', (d) => (s += d)).on('end', () => {
+    body = JSON.parse(s); res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: '{"rules":"r"}' }] }));
+  }); });
+  await new Promise((ok) => srv.listen(0, ok));
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    await claude({ key: 'k', model: 'm' }).learn({ group: 'G', rules: '', messages: [{ time: 't', name: 'Ravi', type: 'chat', body: 'Can I pay the advance?', answers: [{ name: 'Boss', body: 'ok boss' }] }] });
+    assert.match(JSON.stringify(body.messages), /Can I pay the advance\?\\n {2}↳ Boss replied: \\"ok boss\\"/);
+  } finally { srv.close(); delete process.env.ANTHROPIC_BASE_URL; }
+});
+
+// ---- one agent per group, made automatically ----
+const K = '120363000000000002@g.us', L = '120363000000000003@g.us';
+test('every group gets its own agent, named after the group, with AI off', () => {
+  const { r } = setup();
+  r.syncAgents({ [K]: 'Tenants Tower B', [L]: 'Accounting' });
+  const a = r.agents().find((x) => x.jid === K);
+  assert.equal(a.name, 'Tenants Tower B');
+  assert.equal(r.settings(K).agentId, a.id);
+  assert.equal(r.settings(K).on, false);
+  const n = r.agents().length; r.syncAgents({ [K]: 'Tenants Tower B', [L]: 'Accounting' });
+  assert.equal(r.agents().length, n); // nothing twice
+});
+test('the agent follows a group rename, unless it was renamed by hand', () => {
+  const { r } = setup();
+  r.syncAgents({ [K]: 'Old name', [L]: 'Accounting' });
+  r.syncAgents({ [K]: 'New name', [L]: 'Accounting' });
+  const k = r.agents().find((x) => x.jid === K); assert.equal(k.name, 'New name');
+  const l = r.agents().find((x) => x.jid === L);
+  r.saveAgent({ id: l.id, name: 'Accounts helper', persona: '' });
+  r.syncAgents({ [K]: 'New name', [L]: 'Accounting 2026' });
+  assert.equal(r.agents().find((x) => x.jid === L).name, 'Accounts helper');
+});
+test('an agent shared by several groups is split into one copy per group', () => {
+  const { r, agent } = setup(); // agent "Dev" is used by group J
+  r.saveGroup(K, { agentId: agent.id, rules: 'K rules', on: true });
+  r.syncAgents({ [J]: 'Dev group', [K]: 'Support' });
+  const j = r.agents().find((x) => x.jid === J), k = r.agents().find((x) => x.jid === K);
+  assert.equal(j.id, agent.id);
+  assert.notEqual(k.id, agent.id);
+  assert.deepEqual([k.name, k.persona], ['Dev', 'Helps developers']);
+  assert.deepEqual([r.settings(K).agentId, r.settings(K).rules, r.settings(K).on], [k.id, 'K rules', true]);
+});
+test("a group's agent stays with it: not given to another group, not deleted", () => {
+  const { r } = setup();
+  r.syncAgents({ [K]: 'Tenants', [L]: 'Accounting' });
+  const k = r.agents().find((x) => x.jid === K);
+  assert.throws(() => r.saveGroup(L, { agentId: k.id }), /another group/);
+  assert.throws(() => r.deleteAgent(k.id), /turn AI replies off/i);
+  const v = r.agentsView((jid) => (jid === K ? 'Tenants' : 'x')).find((x) => x.id === k.id);
+  assert.deepEqual([v.group, v.on, v.learn], ['Tenants', false, false]);
+});
+
+// ---- the Pause step: wait for quiet, and give a person a head start ----
+test('a head start holds the AI back so a person can answer first', async () => {
+  const { r, sent, calls, agent } = setup();
+  r.saveGroup(J, { agentId: agent.id, on: true, own: false, headStart: 180 });
+  const m = msg(); r.onMessage(J, m);
+  await r.tick(Date.now() + 9000); assert.equal(calls.related, 0);           // quiet, but still within the 3 minutes
+  assert.ok(r.journeys().list.find((j) => j.id === m.id).until > Date.now() + 170000);
+  await r.tick(Date.now() + 181000); assert.equal(sent.length, 1);           // nobody answered: the AI does
+});
+test('a person answering on the linked phone during the head start stops the AI', async () => {
+  const { r, sent, agent } = setup();
+  r.saveGroup(J, { agentId: agent.id, on: true, own: false, headStart: 120 });
+  r.onMessage(J, msg()); r.onMessage(J, msg({ fromMe: true, body: 'Yes, Ali received it' }));
+  await r.tick(Date.now() + 130000);
+  assert.equal(sent.length, 0);
+});
+test('the quiet time can be changed, and saving other settings keeps both', async () => {
+  const { r, calls, agent } = setup();
+  r.saveGroup(J, { agentId: agent.id, on: true, own: false, quiet: 20 });
+  r.onMessage(J, msg());
+  await r.tick(Date.now() + 9000); assert.equal(calls.related, 0);
+  await r.tick(Date.now() + 21000); assert.equal(calls.related, 1);
+  r.saveGroup(J, { agentId: agent.id, on: true, own: false, rules: 'x' });
+  assert.deepEqual([r.settings(J).quiet, r.settings(J).headStart], [20, 0]);
+  r.saveGroup(J, { agentId: agent.id, on: true, quiet: 999, headStart: -5 });
+  assert.deepEqual([r.settings(J).quiet, r.settings(J).headStart], [60, 0]);
+  r.saveGroup(J, { agentId: agent.id, on: true, headStart: 9999 });
+  assert.equal(r.settings(J).headStart, 300);
 });
