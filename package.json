@@ -1,0 +1,19 @@
+{
+  "name": "wa-cloud-observer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WhatsApp group observer for wa.saifholdinggroup.com: QR login, group messages stored as daily CSVs, live viewer and read API.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "baileys": "7.3.0",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  }
+}

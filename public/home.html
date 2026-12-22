@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>WhatsApp groups</title>
+<style>
+  :root {
+    --bg: #eef3f1; --panel: #ffffff; --line: #dfe8e4; --line-soft: #edf3f0;
+    --ink: #13231f; --muted: #5d706a; --faint: #8fa29b;
+    --brand: #0f766e; --brand-dark: #0b4f4a; --brand-soft: #e3f3ef; --accent: #22c55e;
+    --amber: #b45309; --amber-soft: #fef3c7;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: linear-gradient(90deg, var(--brand-dark), var(--brand)); color: #fff; box-shadow: 0 1px 0 rgba(0,0,0,.06); }
+  header h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+  header h1::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); margin-right: 9px; vertical-align: 1px; box-shadow: 0 0 0 3px rgba(34,197,94,.25); }
+  .pill { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 5px 12px; border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; }
+  .pill i { width: 8px; height: 8px; border-radius: 50%; background: #cbd5d1; display: inline-block; }
+  .pill.ok { background: #dcfce7; color: #166534; } .pill.ok i { background: #16a34a; }
+  .pill.warn { background: var(--amber-soft); color: var(--amber); } .pill.warn i { background: #f59e0b; }
+  header a { font-size: 13px; color: #d6efe9; text-decoration: none; padding: 5px 10px; border-radius: 8px; }
+  header a:hover { background: rgba(255,255,255,.12); color: #fff; }
+  .wrap { display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: calc(100vh - 52px); }
+  nav { background: var(--panel); border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; }
+  nav input { width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; font-size: 14px; background: #f7faf9; color: var(--ink); }
+  nav input:focus, .bar input:focus, select:focus { outline: 2px solid rgba(15,118,110,.25); border-color: var(--brand); }
+  nav button { display: flex; width: 100%; text-align: left; padding: 9px 11px; border: 0; background: none; border-radius: 10px; font-size: 14px; cursor: pointer; color: inherit; gap: 8px; border-left: 3px solid transparent; }
+  nav button:hover { background: #f3f8f6; }
+  nav button.on { background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; border-left-color: var(--brand); }
+  nav button small { margin-left: auto; color: var(--faint); font-weight: 400; white-space: nowrap; }
+  main { padding: 18px 22px; overflow-x: auto; }
+  .linkbtn { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: #fff; color: var(--brand-dark); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .linkbtn:hover { background: #dcfce7; }
+  .linkbtn.need { background: #fbbf24; color: #3b2600; box-shadow: 0 0 0 3px rgba(251,191,36,.35); }
+  .modal { position: fixed; inset: 0; background: rgba(8,35,31,.55); display: none; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+  .modal.open { display: flex; }
+  .card { position: relative; background: var(--panel); border-top: 5px solid var(--accent); border-radius: 16px; padding: 24px 26px; max-width: 620px; width: 100%; box-shadow: 0 24px 60px rgba(5,40,36,.35); }
+  .close { position: absolute; top: 10px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: #f1f5f4; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .close:hover { background: #e2ece9; }
+  .connected { display: flex; gap: 12px; align-items: center; font-size: 15px; }
+  .connected b { color: #166534; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+  .actions button { height: 36px; padding: 0 14px; border-radius: 10px; font-size: 14px; cursor: pointer; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+  .actions button:hover { background: #f3f8f6; }
+  .actions button.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .actions button.primary:hover { background: var(--brand-dark); }
+  .actions button.danger { color: #b42318; border-color: #f3c7c2; }
+  .actions button.danger:hover { background: #fef3f2; }
+  .actions button:disabled { opacity: .5; cursor: wait; }
+  .actions .muted { flex-basis: 100%; margin: 0; }
+  .tick { width: 40px; height: 40px; border-radius: 50%; background: #dcfce7; color: #16a34a; display: grid; place-items: center; font-size: 22px; flex: none; }
+  .qr { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .qr img { width: 240px; height: 240px; border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: #fff; }
+  .qr ol { margin: 0; padding-left: 20px; line-height: 1.9; font-size: 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .bar h2 { font-size: 19px; margin: 0 auto 0 0; color: var(--brand-dark); }
+  select, .bar input { height: 36px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; font-size: 14px; background: var(--panel); color: inherit; }
+  .bar a.btn { height: 36px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 10px; font-size: 14px; text-decoration: none; background: var(--brand); color: #fff; border: 0; }
+  .bar a.btn:hover { background: var(--brand-dark); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; font-size: 14px; box-shadow: 0 4px 14px rgba(15,118,110,.05); }
+  th { text-align: left; font-weight: 600; color: var(--brand-dark); background: #f4faf8; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  td { padding: 11px 14px; border-top: 1px solid var(--line-soft); vertical-align: top; }
+  tbody tr:first-child td { border-top: 0; }
+  tbody tr:hover td { background: #fafcfb; }
+  td.time { white-space: nowrap; color: var(--muted); width: 74px; font-variant-numeric: tabular-nums; }
+  td.who { width: 200px; font-weight: 500; } td.who small { display: block; color: var(--faint); font-weight: 400; margin-top: 2px; }
+  td.msg { white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
+  tr.fresh td { background: #ecfdf3; }
+  .att { display: inline-flex; gap: 6px; align-items: center; padding: 5px 11px; border-radius: 10px; background: var(--brand-soft); color: var(--brand-dark); text-decoration: none; font-size: 13px; margin-bottom: 4px; }
+  .att:hover { background: #cdeae3; }
+  .att img { max-width: 220px; max-height: 160px; border-radius: 8px; display: block; }
+  .empty { color: var(--muted); padding: 36px; text-align: center; background: var(--panel); border: 1px dashed var(--line); border-radius: 14px; }
+  .me { color: var(--brand); }
+  .muted { color: var(--muted); font-size: 13px; }
+  @media (max-width: 760px) { .wrap { grid-template-columns: 1fr; } nav { max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); } td.who { width: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>WhatsApp groups</h1>
+  <span class="pill" id="pill"><i></i><span id="pilltext">Checking…</span></span>
+  <button class="linkbtn" id="openlink" type="button">WhatsApp link</button>
+  <a href="/logout">Sign out</a>
+</header>
+<div class="wrap">
+  <nav>
+    <input id="gsearch" placeholder="Find a group" aria-label="Find a group">
+    <div id="groups"></div>
+  </nav>
+  <main>
+    <div class="modal" id="link" role="dialog" aria-modal="true" aria-label="Link WhatsApp">
+    <div class="card">
+      <button class="close" id="closelink" type="button" aria-label="Close">×</button>
+      <div class="connected" id="isconn" style="display:none"><span class="tick">✓</span><div><b>WhatsApp is connected</b><div class="muted" id="conninfo"></div></div></div>
+      <div class="connected" id="waiting" style="display:none"><span class="tick" style="background:#f1f5f4;color:var(--muted)">…</span><div><b style="color:var(--ink)">Getting a QR code ready</b><div class="muted">This takes a few seconds.</div></div></div>
+      <div class="qr" id="qrbox" style="display:none">
+        <img id="qrimg" alt="WhatsApp QR code">
+        <div>
+          <h2 style="font-size:18px;margin:0 0 8px">Link WhatsApp</h2>
+          <ol>
+            <li>Open WhatsApp on the phone</li>
+            <li>Go to Settings, then Linked devices</li>
+            <li>Tap Link a device and scan this code</li>
+          </ol>
+          <p class="muted">The code refreshes by itself. This box shows "connected" once the phone is linked.</p>
+        </div>
+      </div>
+      <div class="actions" id="actions-on" style="display:none">
+        <button type="button" data-act="reconnect">Reconnect</button>
+        <button type="button" class="danger" data-act="unlink">Unlink this device</button>
+        <p class="muted">Unlink logs this website out of WhatsApp. To link a different phone or number, unlink first, then scan the new QR code.</p>
+      </div>
+      <div class="actions" id="actions-off" style="display:none">
+        <button type="button" class="primary" data-act="reconnect">New QR code</button>
+        <button type="button" class="danger" data-act="forget">Forget saved login</button>
+        <p class="muted">Use "Forget saved login" if the device was already removed on the phone and no QR code appears.</p>
+      </div>
+    </div>
+    </div>
+    <div class="bar">
+      <h2 id="title">Choose a group</h2>
+      <select id="date" aria-label="Day"></select>
+      <input id="q" placeholder="Search messages" aria-label="Search messages">
+      <a class="btn" id="dl" href="#" download>Download CSV</a>
+    </div>
+    <div id="list"><div class="empty">Pick a group on the left. New messages appear here by themselves.</div></div>
+  </main>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let groups = [], cur = null, rows = [], lastSeq = -1, knownIds = new Set();
+
+function parseCsv(t) {
+  t = t.replace(/^﻿/, '');
+  const out = []; let r = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { r.push(f); f = ''; }
+    else if (c === '\n') { r.push(f); out.push(r); r = []; f = ''; }
+    else if (c !== '\r') f += c;
+  }
+  if (f || r.length) { r.push(f); out.push(r); }
+  const h = out.shift() || [];
+  return out.map((x) => Object.fromEntries(h.map((k, i) => [k, x[i] ?? ''])));
+}
+const enc = encodeURIComponent;
+const el = (tag, props = {}, kids = []) => { const e = Object.assign(document.createElement(tag), props); kids.forEach((k) => e.append(k)); return e; };
+const get = async (u) => { const r = await fetch(u, { credentials: 'same-origin' }); if (r.status === 401) { location.href = '/'; throw 0; } return r; };
+
+async function poll() {
+  try {
+    const s = await (await get('/api/state')).json();
+    const pill = $('pill');
+    pill.className = 'pill ' + (s.status === 'connected' ? 'ok' : s.status === 'qr' || s.status === 'logged_out' ? 'warn' : '');
+    $('pilltext').textContent = s.status === 'connected' ? 'Connected' + (s.me ? ' · +' + s.me : '')
+      : s.status === 'qr' ? 'Scan the QR code to link' : s.status === 'reconnecting' ? 'Reconnecting…' : s.status === 'logged_out' ? 'Logged out · new QR coming' : 'Starting…';
+    const linked = s.status === 'connected';
+    $('openlink').textContent = linked ? 'WhatsApp link' : 'Link WhatsApp';
+    $('openlink').classList.toggle('need', !linked);
+    $('isconn').style.display = linked ? '' : 'none';
+    $('conninfo').textContent = linked ? (s.me ? '+' + s.me : '') + (s.since ? ' · since ' + new Date(s.since).toLocaleString() : '') : '';
+    $('qrbox').style.display = !linked && s.qr ? '' : 'none';
+    $('waiting').style.display = !linked && !s.qr ? '' : 'none';
+    $('actions-on').style.display = linked ? '' : 'none';
+    $('actions-off').style.display = linked ? 'none' : '';
+    if (s.qr) $('qrimg').src = s.qr;
+    if (s.seq !== lastSeq) { lastSeq = s.seq; await loadGroups(); if (cur) await loadDay(true); }
+  } catch {}
+}
+async function loadGroups() {
+  groups = await (await get('/groups')).json();
+  // the server already sends groups newest message first
+  drawGroups();
+  if (cur) { const g = groups.find((x) => x.group === cur.group); if (g) { cur = g; fillDates(true); } }
+}
+// "14:09" for today, "Yesterday", or "21 Dec" for older days (Dubai time)
+function whenText(g) {
+  if (!g.last_message_at) return g.latest ? g.latest.slice(5) : '';
+  const opt = { timeZone: 'Asia/Dubai' };
+  const t = new Date(g.last_message_at);
+  const day = (d) => d.toLocaleDateString('en-CA', opt);
+  const now = new Date();
+  if (day(t) === day(now)) return t.toLocaleTimeString('en-GB', { ...opt, hour: '2-digit', minute: '2-digit' });
+  if (day(t) === day(new Date(now - 86400000))) return 'Yesterday';
+  return t.toLocaleDateString('en-GB', { ...opt, day: 'numeric', month: 'short' });
+}
+function drawGroups() {
+  const f = $('gsearch').value.toLowerCase();
+  const box = $('groups'); box.textContent = '';
+  for (const g of groups.filter((g) => g.group.toLowerCase().includes(f))) {
+    const b = el('button', { className: cur && cur.group === g.group ? 'on' : '' }, [g.group, el('small', { textContent: whenText(g) })]);
+    b.onclick = () => pick(g.group);
+    box.append(b);
+  }
+  if (!groups.length) box.append(el('div', { className: 'muted', textContent: 'No group messages yet.' }));
+}
+function fillDates(keep) {
+  const sel = $('date'), was = sel.value;
+  const latestBefore = sel.options[0] && sel.options[0].value;
+  sel.textContent = '';
+  [...cur.dates].reverse().forEach((d) => sel.append(el('option', { value: d, textContent: d })));
+  // stay on the chosen day, but follow "today" if the user was on the newest day
+  if (keep && was && was !== latestBefore && cur.dates.includes(was)) sel.value = was;
+}
+function pick(name) {
+  cur = groups.find((g) => g.group === name);
+  if (!cur) return;
+  $('title').textContent = cur.group;
+  knownIds = new Set();
+  fillDates(false);
+  drawGroups();
+  loadDay(false);
+}
+async function loadDay(live) {
+  if (!cur || !$('date').value) { $('list').innerHTML = '<div class="empty">No messages.</div>'; return; }
+  const url = `/groups/${enc(cur.group)}/${$('date').value}.csv`;
+  $('dl').href = url;
+  const r = await get(url);
+  const old = knownIds;
+  rows = r.ok ? parseCsv(await r.text()) : [];
+  knownIds = new Set(rows.map((x) => x.message_id));
+  drawRows(live ? old : null);
+}
+function drawRows(old) {
+  const q = $('q').value.toLowerCase();
+  const list = rows.filter((x) => !q || (x.body + ' ' + x.sender_name + ' ' + x.sender_number).toLowerCase().includes(q)).reverse();
+  const box = $('list'); box.textContent = '';
+  if (!list.length) { box.append(el('div', { className: 'empty', textContent: 'No messages for this day.' })); return; }
+  const tb = el('tbody');
+  for (const x of list) {
+    const mine = x.from_me === 'true';
+    const who = el('td', { className: 'who' }, [el('span', { className: mine ? 'me' : '', textContent: mine ? 'You' : (x.sender_name || 'Unknown') })]);
+    if (x.sender_number && !mine) who.append(el('small', { textContent: x.sender_number.startsWith('lid:') ? 'number hidden' : '+' + x.sender_number.replace(/^\+/, '') }));
+    const msg = el('td', { className: 'msg' });
+    if (x.media_file) {
+      const href = `/groups/${enc(cur.group)}/media/${enc(x.media_file.replace(/^media[\\/]/, ''))}`;
+      const a = el('a', { className: 'att', href, target: '_blank', rel: 'noopener' });
+      if (x.type === 'image' || x.type === 'sticker') a.append(el('img', { src: href, alt: 'photo', loading: 'lazy' }));
+      else a.append(x.type === 'ptt' || x.type === 'audio' ? 'Voice note / audio' : x.type === 'video' ? 'Video' : 'Attachment: ' + x.media_file.replace(/^media[\\/]\d+_/, ''));
+      msg.append(a, el('br'));
+    } else if (x.has_media === 'true') msg.append(el('span', { className: 'att', textContent: 'Attachment not downloaded' }), el('br'));
+    if (x.body) msg.append(x.body);
+    const tr = el('tr', { className: old && !old.has(x.message_id) ? 'fresh' : '' }, [el('td', { className: 'time', textContent: (x.time || '').slice(11, 16) }), who, msg]);
+    tb.append(tr);
+  }
+  box.append(el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { textContent: 'Time' }), el('th', { textContent: 'Sender' }), el('th', { textContent: 'Message' })])]), tb]));
+}
+const ASK = {
+  unlink: 'Unlink this device? WhatsApp will stop saving new group messages here until a phone scans the QR code again. Messages already saved stay.',
+  forget: 'Forget the saved login on this website? A new QR code will be shown. Messages already saved stay.',
+};
+document.querySelectorAll('[data-act]').forEach((b) => b.onclick = async () => {
+  const act = b.dataset.act;
+  if (ASK[act] && !confirm(ASK[act])) return;
+  document.querySelectorAll('[data-act]').forEach((x) => x.disabled = true);
+  try {
+    const r = await fetch('/api/device/' + act, { method: 'POST', credentials: 'same-origin', headers: { 'X-WA-Action': '1' } });
+    if (r.status === 401) { location.href = '/'; return; }
+  } catch {}
+  setTimeout(() => { document.querySelectorAll('[data-act]').forEach((x) => x.disabled = false); poll(); }, 2500);
+});
+$('openlink').onclick = () => { $('link').classList.add('open'); poll(); };
+$('closelink').onclick = () => $('link').classList.remove('open');
+$('link').onclick = (e) => { if (e.target === $('link')) $('link').classList.remove('open'); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('link').classList.remove('open'); });
+$('gsearch').oninput = drawGroups;
+$('date').onchange = () => loadDay(false);
+$('q').oninput = () => drawRows(null);
+poll();
+setInterval(poll, 4000);
+</script>
+</body>
+</html>
