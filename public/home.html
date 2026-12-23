@@ -45,12 +45,12 @@
   .pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--stroke); background: var(--glass); font-size: 13px; color: #c9c5e8; white-space: nowrap; }
   .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--mute); }
   .pill.ok { border-color: rgba(74,222,128,.35); background: rgba(74,222,128,.08); color: #a7f3c4; } .pill.ok i { background: var(--ok); animation: pulse 1.8s ease-out infinite; }
-  .pill.warn { border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.08); color: #fcd34d; } .pill.warn i { background: var(--warn); }
+  .pill.warn { border-color: rgba(244,114,182,.4); background: rgba(244,114,182,.1); color: #f9a8d4; } .pill.warn i { background: var(--p2); }
   .btn { min-height: 40px; padding: 0 15px; border-radius: 12px; border: 1px solid var(--stroke-2); background: var(--glass); color: var(--txt); font-weight: 500; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; white-space: nowrap; }
   .btn:hover { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.28); }
   .btn.primary { border: 0; background: linear-gradient(135deg, var(--p1), var(--p2)); color: #fff; font-weight: 600; }
   .btn.primary:hover { filter: brightness(1.08); }
-  .btn.need { border: 0; background: var(--warn); color: #241a00; font-weight: 600; box-shadow: 0 0 0 4px rgba(251,191,36,.22); }
+  .btn.need { border: 0; background: linear-gradient(135deg, #7c3aed, #db2777); color: #fff; font-weight: 600; box-shadow: 0 0 0 4px rgba(244,114,182,.2); }
   .btn.danger { color: #fda4af; border-color: rgba(251,113,133,.35); }
   .btn.danger:hover { background: rgba(251,113,133,.1); }
   .btn:disabled { opacity: .5; cursor: default; }
@@ -59,7 +59,7 @@
   .signout:hover { color: var(--txt); background: var(--glass); }
 
   /* ---------- layout ---------- */
-  main { max-width: 1440px; margin: 0 auto; padding: 22px 24px 40px; display: flex; flex-direction: column; gap: 18px; }
+  main { max-width: 2400px; margin: 0 auto; padding: 22px 24px 40px; display: flex; flex-direction: column; gap: 18px; }
   .card { border-radius: 24px; border: 1px solid var(--stroke); background: rgba(20,17,40,.9); box-shadow: 0 24px 60px rgba(0,0,0,.35); }
   .cardhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 16px; }
   .cardhead h2 { margin: 0; font: 600 20px/1.3 var(--display); }
