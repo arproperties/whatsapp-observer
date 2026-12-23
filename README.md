@@ -70,7 +70,7 @@ On Hostinger: `domains/wa.saifholdinggroup.com/data/` (not reachable from the we
 
 ## AI replies
 
-An agent has a name and, optionally, a persona. Each group has its own agent, rules and on/off switch; every group starts **off**. Private chats are never read or answered.
+Each group has its own agent, which always carries the group's name and can have a persona. It has its own rules and on/off switch; every group starts **off**. Private chats are never read or answered.
 
 Rules don't have to be written by hand. **Learn from chat** reads the group's last week (text only, newest 400 messages; an "ok boss" or "noted" is kept under the message it answers, so the AI sees approvals and accepted instructions, and greetings that answer nothing are left out) and drafts rules: what the group is for, who handles what, recurring questions and how the team answers them, tone, and when to stay quiet. The draft is only used once you save it. **Keep learning** redoes this by itself once a day and saves the result straight away, so check the rules now and then: with it on, what people write in the group shapes the agent's rules. Each learning run counts toward `AI_DAILY_LIMIT`.
 

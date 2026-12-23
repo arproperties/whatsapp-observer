@@ -1034,8 +1034,7 @@ function drawAgents() {
   if (!agents.length) box.append(el('p', { className: 'muted', textContent: 'No agents yet. They appear here as soon as WhatsApp is linked and the groups load.' }));
   else if (!list.length) box.append(el('p', { className: 'muted', textContent: 'No agent matches.' }));
   for (const a of list) {
-    // an agent with its own name also shows which group it belongs to
-    const info = [a.jid ? (a.on ? 'AI on' : 'AI off') : 'Not linked to a group', a.jid && !a.autoName && a.name !== a.group && a.group,
+    const info = [a.jid ? (a.on ? 'AI on' : 'AI off') : 'Not linked to a group',
       a.persona ? 'Persona set' : 'No persona', a.learn ? 'Keeps learning' : a.rules && 'Has rules'].filter(Boolean).join(' · ');
     const b = el('button', { type: 'button', title: `Edit ${a.name}`, className: 'ag' + (a.on ? ' on' : '') },
       [avatar(a.name), el('b', { textContent: a.name }), el('small', { textContent: info }), el('i', { className: 'lt', ariaHidden: 'true' })]);
@@ -1052,12 +1051,13 @@ function editAgent(a) {
   $('agentdelete').style.display = a && !a.jid ? '' : 'none'; // a group's agent stays with its group
   say('agentstatus', ''); say('agentlearnstatus', '');
   if (!a) return;
-  $('agentname').value = a.name; $('agentpersona').value = a.persona || '';
-  $('agentgroup').textContent = a.jid ? `Agent of the group "${a.group}". ${a.on ? 'AI replies are on.' : 'AI replies are off: turn them on in the group.'}` : 'Not linked to a group.';
+  $('agentname').value = a.name; $('agentname').readOnly = !!a.jid; $('agentname').style.opacity = a.jid ? .6 : 1;
+  $('agentpersona').value = a.persona || '';
+  $('agentgroup').textContent = a.jid ? `The name always follows the WhatsApp group. ${a.on ? 'AI replies are on.' : 'AI replies are off: turn them on in the group.'}` : 'Not linked to a group.';
   $('agentlearnbox').style.display = a.jid ? 'flex' : 'none';
   $('agentrules').value = a.rules || ''; $('agentkeep').checked = !!a.learn;
   if (a.learnedAt) say('agentlearnstatus', 'Last updated from the chat ' + when(a.learnedAt) + '.');
-  $('agentname').focus();
+  $(a.jid ? 'agentpersona' : 'agentname').focus();
 }
 $('newagent').onclick = () => { editAgent(null); drawAgents(); };
 $('agentdelete').onclick = async () => {

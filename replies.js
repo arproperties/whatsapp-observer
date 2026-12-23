@@ -186,12 +186,12 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   const SKIPPED = { sticker: 'Sticker: not read by the AI', ptt: 'Voice note: not read by the AI', audio: 'Audio: not read by the AI' };
 
   function saveAgent(a) {
-    const name = clean(a.name, LIMITS.name, 'Name'), persona = clean(a.persona, LIMITS.persona, 'Persona');
-    if (!name) throw new UserError('Give the agent a name');
     const list = agents(), old = a.id && list.find((x) => x.id === a.id);
     if (a.id && !old) throw new UserError('This agent no longer exists');
+    // a group's agent always has the group's name (see syncAgents)
+    const name = old?.jid ? old.name : clean(a.name, LIMITS.name, 'Name'), persona = clean(a.persona, LIMITS.persona, 'Persona');
+    if (!name) throw new UserError('Give the agent a name');
     const agent = old || { id: crypto.randomBytes(6).toString('hex') };
-    if (old && old.name !== name) agent.autoName = false; // renamed by hand: stop following the group's name
     Object.assign(agent, { name, persona });
     if (!old) list.push(agent);
     save(F.agents, list);
@@ -230,11 +230,11 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       if (!title) continue;
       const cfg = g[jid] || {}, old = list.find((a) => a.id === cfg.agentId);
       let agent = list.find((a) => a.jid === jid);
-      if (!agent && old && !old.jid && !claimed.has(old.id)) { agent = old; agent.jid = jid; agent.autoName = false; }
-      else if (!agent && old) { agent = { id: crypto.randomBytes(6).toString('hex'), name: old.name, persona: old.persona, jid, autoName: false }; list.push(agent); }
-      else if (!agent) { agent = { id: crypto.randomBytes(6).toString('hex'), name: title, persona: '', jid, autoName: true }; list.push(agent); }
+      if (!agent && old && !old.jid && !claimed.has(old.id)) { agent = old; agent.jid = jid; }
+      else if (!agent && old) { agent = { id: crypto.randomBytes(6).toString('hex'), name: title, persona: old.persona, jid }; list.push(agent); }
+      else if (!agent) { agent = { id: crypto.randomBytes(6).toString('hex'), name: title, persona: '', jid }; list.push(agent); }
       claimed.add(agent.id);
-      if (agent.autoName && agent.name !== title) agent.name = title;
+      agent.name = title; delete agent.autoName; // the agent always carries the group's name, also after a rename in WhatsApp
       g[jid] = { agentId: '', rules: '', on: false, own: true, learn: false, learnedAt: 0, ...cfg, agentId: agent.id };
     }
     if (JSON.stringify([list, g]) === before) return false;

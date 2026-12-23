@@ -242,15 +242,16 @@ test('every group gets its own agent, named after the group, with AI off', () =>
   const n = r.agents().length; r.syncAgents({ [K]: 'Tenants Tower B', [L]: 'Accounting' });
   assert.equal(r.agents().length, n); // nothing twice
 });
-test('the agent follows a group rename, unless it was renamed by hand', () => {
+test("the agent always has the group's name, also after a rename", () => {
   const { r } = setup();
   r.syncAgents({ [K]: 'Old name', [L]: 'Accounting' });
   r.syncAgents({ [K]: 'New name', [L]: 'Accounting' });
   const k = r.agents().find((x) => x.jid === K); assert.equal(k.name, 'New name');
   const l = r.agents().find((x) => x.jid === L);
-  r.saveAgent({ id: l.id, name: 'Accounts helper', persona: '' });
+  r.saveAgent({ id: l.id, name: 'Accounts helper', persona: 'Counts' });
+  assert.deepEqual([r.agents().find((x) => x.jid === L).name, r.agents().find((x) => x.jid === L).persona], ['Accounting', 'Counts']);
   r.syncAgents({ [K]: 'New name', [L]: 'Accounting 2026' });
-  assert.equal(r.agents().find((x) => x.jid === L).name, 'Accounts helper');
+  assert.equal(r.agents().find((x) => x.jid === L).name, 'Accounting 2026');
 });
 test('an agent shared by several groups is split into one copy per group', () => {
   const { r, agent } = setup(); // agent "Dev" is used by group J
@@ -259,7 +260,7 @@ test('an agent shared by several groups is split into one copy per group', () =>
   const j = r.agents().find((x) => x.jid === J), k = r.agents().find((x) => x.jid === K);
   assert.equal(j.id, agent.id);
   assert.notEqual(k.id, agent.id);
-  assert.deepEqual([k.name, k.persona], ['Dev', 'Helps developers']);
+  assert.deepEqual([j.name, k.name, k.persona], ['Dev group', 'Support', 'Helps developers']);
   assert.deepEqual([r.settings(K).agentId, r.settings(K).rules, r.settings(K).on], [k.id, 'K rules', true]);
 });
 test("a group's agent stays with it: not given to another group, not deleted", () => {
