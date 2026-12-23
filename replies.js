@@ -204,8 +204,9 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     for (const s of Object.values(g)) if (s.agentId === id) Object.assign(s, { agentId: '', on: false });
     save(F.groups, g);
   }
-  function saveGroup(jid, s) {
-    const was = settings(jid);
+  // Only the settings that were sent change: a page left open with old values can't put them back.
+  function saveGroup(jid, change) {
+    const was = settings(jid), s = { ...was, ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) };
     const secs = (v, keep, min, max) => (v === undefined || v === null || v === '' ? keep : Math.min(max, Math.max(min, Math.round(Number(v)) || 0)));
     const next = { agentId: String(s.agentId || ''), rules: clean(s.rules, LIMITS.rules, 'Rules'), on: s.on === true, own: s.own !== false, learn: s.learn === true, learnedAt: was.learnedAt,
       quiet: secs(s.quiet, was.quiet, PAUSE.quietMin, PAUSE.quietMax), headStart: secs(s.headStart, was.headStart, 0, PAUSE.headStartMax) };

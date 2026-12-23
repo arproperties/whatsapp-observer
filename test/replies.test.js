@@ -75,7 +75,7 @@ test('a person answering cancels the AI reply', async () => {
   assert.equal(sent.length, 0);
 });
 test('messages from the linked phone are answered only when allowed, and never our own replies', async () => {
-  const { r, sent, agent } = setup(); r.saveGroup(J, { agentId: agent.id, on: true });
+  const { r, sent, agent } = setup(); r.saveGroup(J, { agentId: agent.id, on: true, own: true });
   r.onMessage(J, msg({ fromMe: true })); await r.tick(later());
   assert.equal(sent.length, 1);
   r.onMessage(J, msg({ fromMe: true, body: sent[0][1] }));       // the AI reply coming back
@@ -287,6 +287,16 @@ test('a person answering on the linked phone during the head start stops the AI'
   r.onMessage(J, msg()); r.onMessage(J, msg({ fromMe: true, body: 'Yes, Ali received it' }));
   await r.tick(Date.now() + 130000);
   assert.equal(sent.length, 0);
+});
+test('a save changes only what was sent, so an old tab cannot switch AI back off', () => {
+  const { r, agent } = setup();
+  r.saveGroup(J, { agentId: agent.id, on: true, own: false, rules: 'keep me', headStart: 180 });
+  r.saveGroup(J, { headStart: 60 });
+  r.saveGroup(J, { own: true });
+  const { on, own, rules, headStart, agentId } = r.settings(J);
+  assert.deepEqual([on, own, rules, headStart, agentId], [true, true, 'keep me', 60, agent.id]);
+  r.saveGroup(J, { on: false });
+  assert.deepEqual([r.settings(J).on, r.settings(J).rules], [false, 'keep me']);
 });
 test('the quiet time can be changed, and saving other settings keeps both', async () => {
   const { r, calls, agent } = setup();

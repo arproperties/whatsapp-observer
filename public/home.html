@@ -655,7 +655,7 @@ $('date').onchange = () => loadDay(false);
 $('q').oninput = () => drawRows(null);
 
 // ---------------- journeys: the live map, the timeline and the "why" panel ----------------
-let journeys = [], selId = null, follow = true;
+let journeys = [], selId = null, follow = true, quietGroup = null; // quietGroup: chosen on the left, but with no journey yet
 const STEP = ['filter', 'wait', 'relevant', 'reply'];
 const OUT = { pending: 'Happening now', replied: 'Replied', noreply: 'AI chose not to reply', unrelated: 'Not for the agent', skipped: 'Skipped for free',
   logged: 'Saved only, AI off', person: 'Written by a person', 'stood-down': 'A person answered first', limit: 'Paused by a limit', error: 'Problem' };
@@ -666,13 +666,15 @@ async function loadJourneys() {
     const j = await r.json();
     journeys = (j.list || []).sort((a, b) => a.at - b.at);
     $('usage').textContent = `AI checks ${j.checks} / ${j.limit} today`;
-    if (follow || !journeys.some((x) => x.id === selId)) { selId = journeys.length ? journeys[journeys.length - 1].id : null; follow = true; }
+    const first = quietGroup && journeys.findLast((x) => x.group === quietGroup);
+    if (first) { selId = first.id; quietGroup = null; }
+    if (follow || (!quietGroup && !journeys.some((x) => x.id === selId))) { selId = journeys.length ? journeys[journeys.length - 1].id : null; follow = true; }
     drawAllJourneys();
   } catch {}
 }
 const selected = () => journeys.find((j) => j.id === selId) || null;
-function select(id) { selId = id; follow = journeys.length && journeys[journeys.length - 1].id === id; drawAllJourneys(); }
-$('golive').onclick = () => { follow = true; selId = journeys.length ? journeys[journeys.length - 1].id : null; drawAllJourneys(); };
+function select(id) { selId = id; quietGroup = null; follow = journeys.length && journeys[journeys.length - 1].id === id; drawAllJourneys(); }
+$('golive').onclick = () => { follow = true; quietGroup = null; selId = journeys.length ? journeys[journeys.length - 1].id : null; drawAllJourneys(); };
 function drawAllJourneys() { drawRail(); drawJourney(); drawWhy(); }
 
 // ---------- the agents rail, the focus card and the pipeline ----------
@@ -700,11 +702,11 @@ function drawRail() {
   if (!list.length) { railEls.clear(); box.replaceChildren(el('p', { className: 'muted', style: 'padding:8px', textContent: all.length ? 'No agent matches.' : 'No agents yet. They appear once WhatsApp is linked.' })); return; }
   // FLIP: remember where each row was, redraw, then glide rows to their new places
   const before = new Map([...railEls].map(([k, e]) => [k, e.getBoundingClientRect().top]));
-  const sel = selected();
+  const sel = selected()?.group || quietGroup;
   const rows = list.map((r) => {
     let b = railEls.get(r.group);
     if (!b) { b = el('button', { type: 'button' }); b.onclick = () => focusGroup(r.group, b); railEls.set(r.group, b); }
-    b.className = 'ag' + (r.on ? ' on' : '') + (r.live ? ' awake' : '') + (sel && sel.group === r.group ? ' sel' : '');
+    b.className = 'ag' + (r.on ? ' on' : '') + (r.live ? ' awake' : '') + (sel === r.group ? ' sel' : '');
     const sub = r.live ? STAGE(r.j) + '…' : r.j ? `${OUT[r.j.outcome] || ''} · ${clock(r.j.at, false)}` : r.on ? 'AI on · listening' : 'AI off';
     b.title = `${r.name} · ${r.group}`;
     b.replaceChildren(avatar(r.name), el('b', { textContent: r.name }), el('small', { textContent: sub }), el('i', { className: 'lt', ariaHidden: 'true' }));
@@ -723,8 +725,9 @@ function drawRail() {
 $('railsearch').oninput = drawRail;
 function focusGroup(group, from) {
   const j = latestIn().get(group);
-  if (!j) { pick(group); return; } // nothing has happened there yet: open the group itself
-  flyFrom = from; select(j.id);
+  flyFrom = from;
+  if (j) return select(j.id);
+  quietGroup = group; selId = null; follow = false; drawAllJourneys(); // nothing has happened there yet: show its agent, so it can be set up
 }
 
 // The card of a row flies from the rail into the focus card.
@@ -826,7 +829,7 @@ function paintFlow() {
       if (x && x.s === 'now' && left > 0) { note = 'Waiting for a person to answer'; time = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')} left`; }
       else if (x && x.s === 'now') note = 'Waiting for the chat to go quiet';
       else if (!x) note = pauseText();
-      ensurePause(j ? j.group : focusedGroup);
+      ensurePause(j ? j.group : quietGroup);
     }
     n.querySelector('small').textContent = note;
     n.querySelector('em').textContent = time;
@@ -855,12 +858,12 @@ function paintFlow() {
 }
 // ---------- the Pause node: its settings, for the group on screen ----------
 const PAUSE_NODE = 3, QUIET_OPTS = [5, 8, 15, 30], HEAD_OPTS = [0, 60, 120, 180, 300];
-let pauseCfg = { group: null }, pauseLoading = null;
+let pauseCfg = { group: null }, popCfg = null, pauseLoading = null; // popCfg: the group the open box is for
 const dur = (sec) => (!sec ? 'Off' : sec >= 60 ? `${sec / 60} min` : `${sec} s`);
 const pauseText = () => (pauseCfg.group ? `${pauseCfg.quiet} s quiet${pauseCfg.headStart ? ` · ${dur(pauseCfg.headStart)} for a person` : ''}` : 'Waits for a quiet moment');
 async function readPause(group) {
   const c = await (await get('/api/group?group=' + enc(group))).json();
-  return { group, quiet: c.quiet ?? 8, headStart: c.headStart ?? 0, raw: c };
+  return { group, quiet: c.quiet ?? 8, headStart: c.headStart ?? 0 };
 }
 function ensurePause(group) {
   if (!group || pauseCfg.group === group || pauseLoading === group) return;
@@ -868,15 +871,15 @@ function ensurePause(group) {
   readPause(group).then((c) => { pauseCfg = c; paintFlow(); }).catch(() => {}).finally(() => { pauseLoading = null; });
 }
 async function openPause(anchor) {
-  const pop = $('pausepop'), group = selected()?.group || focusedGroup;
-  pop.hidden = false;
+  const pop = $('pausepop'), group = selected()?.group || quietGroup;
+  popCfg = null; pop.hidden = false;
   $('popgroup').textContent = group ? '· ' + group : '';
   say('popstatus', group ? 'Loading…' : 'Pick an agent on the left first: the pause is set per group.');
   $('segquiet').textContent = ''; $('seghead').textContent = '';
   placePop(anchor);
   window.fx?.reveal(pop);
   if (!group) return;
-  try { pauseCfg = await readPause(group); drawPause(); say('popstatus', ''); }
+  try { const c = await readPause(group); if ($('popgroup').textContent !== '· ' + group) return; pauseCfg = popCfg = c; drawPause(); say('popstatus', ''); }
   catch (e) { say('popstatus', 'Could not load the settings for this group', true); }
 }
 function placePop(anchor) {
@@ -893,16 +896,18 @@ function drawPause() {
     b.onclick = () => savePause({ [key]: v });
     return b;
   }));
-  seg($('segquiet'), QUIET_OPTS, pauseCfg.quiet, (v) => v + ' s', 'quiet');
-  seg($('seghead'), HEAD_OPTS, pauseCfg.headStart, dur, 'headStart');
+  seg($('segquiet'), QUIET_OPTS, popCfg.quiet, (v) => v + ' s', 'quiet');
+  seg($('seghead'), HEAD_OPTS, popCfg.headStart, dur, 'headStart');
 }
 async function savePause(change) {
-  const c = pauseCfg, g = c.raw;
-  if (!g) return;
+  const c = popCfg;
+  if (!c) return;
   try {
-    const saved = await post('/api/group', { group: c.group, agentId: g.agentId, rules: g.rules, on: g.on, own: g.own, learn: g.learn, quiet: c.quiet, headStart: c.headStart, ...change });
-    pauseCfg = { group: c.group, quiet: saved.quiet, headStart: saved.headStart, raw: { ...g, ...saved } };
-    drawPause(); paintFlow();
+    const saved = await post('/api/group', { group: c.group, ...change });
+    const now = { group: c.group, quiet: saved.quiet, headStart: saved.headStart };
+    if (pauseCfg.group === c.group) { pauseCfg = now; paintFlow(); }
+    if (popCfg !== c) return;
+    popCfg = now; drawPause();
     say('popstatus', `Saved for ${c.group}. Applies to the next message.`);
   } catch (e) { say('popstatus', e.message, true); }
 }
@@ -940,25 +945,25 @@ function drawJourney() {
     $('mapsub').textContent = (live ? 'Live · ' : 'Replay · ') + (j.group || 'group') + (j.name ? ' · ' + j.name : '');
     const end = Math.max(...STEP.map((k) => (j.steps[k] && j.steps[k].at) || 0), j.repliedAt || 0, j.at);
     $('maptime').textContent = clock(j.at) + (end > j.at + 999 ? ' → ' + clock(end) + ' · ' + Math.round((end - j.at) / 1000) + ' s' : '');
-  } else { $('mapsub').textContent = linked ? 'Waiting for the first message' : 'Link WhatsApp to start'; $('maptime').textContent = ''; }
+  } else if (quietGroup) { $('mapsub').textContent = quietGroup; $('maptime').textContent = ''; }
+  else { $('mapsub').textContent = linked ? 'Waiting for the first message' : 'Link WhatsApp to start'; $('maptime').textContent = ''; }
 
   // the focus card: the agent this journey belongs to
-  const a = j && agents.find((x) => x.jid && x.group === j.group), name = a?.name || j?.group || '';
-  $('focus').className = 'focus glass' + (j ? '' : ' idle') + (live ? ' live' : '');
-  $('focusav').replaceWith(Object.assign(j ? avatar(name) : el('div', { className: 'av', textContent: '·' }), { id: 'focusav' }));
-  $('focuslabel').textContent = !j ? 'Standing by' : live ? 'Awake · working now' : 'Last journey';
-  $('focusname').textContent = j ? name : 'No agent is working';
-  $('focusgroup').textContent = j ? `Group · ${j.group || ''}${a ? (a.on ? ' · AI replies on' : ' · AI replies off') : ''}` : 'When a message arrives in a group, its agent comes here.';
-  $('focusstate').textContent = !j ? 'Idle' : live ? STAGE(j) : OUT[j.outcome] || j.outcome;
+  const g = j ? j.group : quietGroup, a = g && agents.find((x) => x.jid && x.group === g), name = a?.name || g || '';
+  $('focus').className = 'focus glass' + (g ? '' : ' idle') + (live ? ' live' : '');
+  $('focusav').replaceWith(Object.assign(g ? avatar(name) : el('div', { className: 'av', textContent: '·' }), { id: 'focusav' }));
+  $('focuslabel').textContent = !j ? (g ? 'No recent activity' : 'Standing by') : live ? 'Awake · working now' : 'Last journey';
+  $('focusname').textContent = g ? name : 'No agent is working';
+  $('focusgroup').textContent = g ? `Group · ${g}${a ? (a.on ? ' · AI replies on' : ' · AI replies off') : ''}` : 'When a message arrives in a group, its agent comes here.';
+  $('focusstate').textContent = !j ? (a?.on ? 'Listening' : 'Idle') : live ? STAGE(j) : OUT[j.outcome] || j.outcome;
 
   paintFlow();
 
   // a different agent took the stage: its row flies in
-  const g = j ? j.group : null;
   if (g !== focusedGroup) {
     const from = flyFrom || (g && railEls.get(g));
     if (focusedGroup !== null || flyFrom) fly(from, $('focus'));
-    focusedGroup = g;
+    focusedGroup = g || null;
   }
   flyFrom = null;
 }
@@ -985,7 +990,8 @@ function why(j) {
 }
 function drawWhy() {
   const j = selected();
-  $('why').hidden = $('whyacts').hidden = !j;
+  $('why').hidden = !j; $('whyacts').hidden = !j && !quietGroup;
+  $('opengroup').disabled = $('answer').disabled = !groups.some((x) => x.group === (j ? j.group : quietGroup));
   if (!j) return;
   const [title, text, chips] = why(j);
   $('whytitle').textContent = title + '.'; $('whytext').textContent = text;
@@ -997,11 +1003,9 @@ function drawWhy() {
   $('whydraft').hidden = !out; $('whydraft').classList.toggle('brief', !!sent && !cut(out || ''));
   $('whydraft').classList.toggle('sent', sent);
   $('whydraft').textContent = out ? (sent ? 'Reply sent: ' : 'What it would have said: ') + out : '';
-  const g = groups.some((x) => x.group === j.group);
-  $('opengroup').disabled = $('answer').disabled = !g;
 }
-$('opengroup').onclick = () => { const j = selected(); if (j) pick(j.group); };
-$('answer').onclick = () => { const j = selected(); if (j) pick(j.group, true); };
+$('opengroup').onclick = () => { const g = selected()?.group || quietGroup; if (g) pick(g); };
+$('answer').onclick = () => { const g = selected()?.group || quietGroup; if (g) pick(g, true); };
 
 // ---------------- AI agents and group settings ----------------
 let agents = [], ai = null;
@@ -1113,22 +1117,27 @@ function drawAi() {
   say('aistatus', statusText(ai.status));
 }
 async function loadStatus() {
-  const name = cur.group;
+  const name = cur.group, at = saves;
   if (!ai) return;
   const r = await get('/api/group?group=' + enc(name)); if (!r.ok) return;
   const j = await r.json();
   if (ai && cur.group === name && j.status && j.status.at !== (ai.status || {}).at) { ai.status = j.status; say('aistatus', statusText(ai.status)); }
+  // switched in another tab or by someone else: show it here too
+  if (ai && cur.group === name && at === saves && ['on', 'own', 'learn'].some((k) => j[k] !== ai[k])) { Object.assign(ai, { on: j.on, own: j.own, learn: j.learn }); drawAi(); }
   // rules updated by "keep learning": show them, unless the manager is editing the box
   if (ai && cur.group === name && j.learnedAt !== ai.learnedAt) {
     if ($('airules').value === ai.rules) $('airules').value = j.rules;
     Object.assign(ai, { rules: j.rules, learnedAt: j.learnedAt }); say('learnstatus', learnedText());
   }
 }
+let saves = 0;
 async function saveAi(change, done) {
   const name = cur.group;
+  saves++;
   try {
-    const j = await post('/api/group', { group: name, agentId: ai.agentId, rules: ai.rules, on: ai.on, own: ai.own, learn: ai.learn, ...change });
+    const j = await post('/api/group', { group: name, ...change }); // only what changed, so nothing older is written back
     if (cur.group !== name) return;
+    if ($('airules').value === ai.rules) $('airules').value = j.rules;
     ai = { ...j, status: ai.status }; drawAi(); if (done) say('aistatus', done);
   } catch (e) { if (cur.group === name) { drawAi(); say('aistatus', e.message, true); } }
 }
@@ -1137,7 +1146,7 @@ $('aiown').onchange = () => saveAi({ own: $('aiown').checked });
 $('editagent').onclick = () => { if (!agents.some((x) => x.id === ai.agentId)) return; const id = ai.agentId; openDialog('agents'); loadAgents().then(() => editAgent(agents.find((x) => x.id === id) || null)); };
 $('saverules').onclick = async () => { await saveAi({ rules: $('airules').value }, 'Rules saved'); say('learnstatus', learnedText()); };
 const learnedText = () => (ai && ai.learn ? (ai.learnedAt ? `Keeps learning. Last updated from the chat ${new Date(ai.learnedAt).toLocaleString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Keeps learning. The first update runs within a minute.') : '');
-$('ailearn').onchange = async () => { await saveAi({ learn: $('ailearn').checked, rules: $('airules').value }); say('learnstatus', learnedText()); };
+$('ailearn').onchange = async () => { await saveAi({ learn: $('ailearn').checked, ...($('airules').value !== ai.rules && { rules: $('airules').value }) }); say('learnstatus', learnedText()); };
 $('learnrules').onclick = async () => {
   const name = cur.group, b = $('learnrules');
   b.disabled = true; say('learnstatus', 'Reading the last week of this chat… this can take a minute.');
