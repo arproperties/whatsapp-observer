@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { writeAtomic } from './lib.js';
 import { createBooks, booksPrompt, booksContent, BOOKS } from './books.js';
+import { createDestinations, fillPrompt, fillContent } from './destinations.js';
 
 // The Pause step, set per group on the page: wait for this many quiet seconds (so a burst of messages is read together),
 // and first give a person this long to answer (0 = no head start).
@@ -114,6 +115,15 @@ ${about(input)}`,
       });
       return parsed(res).transactions;
     },
+    // Destinations (see destinations.js): fills one app's own structure from a transaction.
+    async fill({ schema, ...input }) {
+      const res = await api.beta.messages.create({
+        model, max_tokens: 16000, output_config: { effort: 'medium', format: schema },
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        system: fillPrompt(input), messages: [{ role: 'user', content: fillContent(input) }],
+      });
+      return parsed(res);
+    },
     // The daily reminder: reads the last days of the chat and lists what is still open, or says that nothing is.
     async remind({ now, messages, ...input }) {
       const res = await api.beta.messages.create({
@@ -169,7 +179,7 @@ function explain(e) {
 // ---------------- agents, group settings, replies ----------------
 // send(jid, text) sends to WhatsApp. context(jid, ids) returns { group, context, fresh, images }.
 // ai() returns { related, reply }, or null when there is no Claude key.
-export function createReplies({ data, send, context, history = () => ({ group: '', messages: [] }), recentChat = history, files = () => [], tz = 'Asia/Dubai', ai, log = () => {}, dailyLimit = () => 300, active = () => true }) {
+export function createReplies({ data, send, context, history = () => ({ group: '', messages: [] }), recentChat = history, files = () => [], mediaFile = () => '', tz = 'Asia/Dubai', ai, log = () => {}, dailyLimit = () => 300, active = () => true }) {
   const F = { agents: path.join(data, 'agents.json'), groups: path.join(data, 'group-ai.json'), status: path.join(data, 'ai-status.json'), usage: path.join(data, 'ai-usage.json'), journeys: path.join(data, 'journeys.json'), sent: path.join(data, 'sent.json') };
   const QUEUE = path.join(data, 'ai-queue'), OUT = path.join(data, 'outbox');
   for (const d of [QUEUE, OUT]) fs.mkdirSync(d, { recursive: true });
@@ -339,6 +349,10 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     await send(jid, text);
   };
   const books = createBooks({ data, log, deliver: (jid, text) => deliver(jid, text, true) });
+  // other apps that receive the transactions (see destinations.js); their progress shows on the journeys as the "Send to" step
+  const dests = createDestinations({ data, ai, log, files: mediaFile,
+    journey: (ids, s, note) => ids.length && track({ ids }, (j) => { j.steps.deliver = step(s, note); }) });
+  dests.recover();
   function onMessage(jid, m) {
     if (signed(m.body)) return; // our own AI reply, or one from another copy of this app
     // Old messages (WhatsApp sends a backlog when a phone is linked) are only saved: they are never answered, so no journey.
@@ -427,6 +441,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       // one unreadable file makes Claude refuse the whole request: read the messages without the files then
       const found = await model.books(input).catch((e) => { if (e.status !== 400 || !input.files.length) throw e; log('transactions: files refused', jid, e.message); return model.books({ ...input, files: [] }); });
       const r = books.record(jid, found, part);
+      if (r.changed.length) dests.queue(jid, books.byIds(jid, r.changed));
       for (const k of Object.keys(total)) total[k] += r[k];
       const n = r.added + r.updated;
       finish(partIds, n ? 'recorded' : 'unrelated', 'relevant', n ? 'done' : 'skip', n ? `${n} transaction${n > 1 ? 's' : ''} saved${r.missing ? `, ${r.missing} with missing details` : ''}` : 'No transaction in these messages', { books: true });
@@ -525,6 +540,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   const busy = new Set(); let draining = false;
   async function tick(now = Date.now()) {
     if (!draining) { draining = true; try { await drain(); } catch (e) { log('outbox:', e.message); } finally { draining = false; } }
+    await dests.tick(now).catch((e) => log('destinations:', e.message)); // other apps: no WhatsApp needed
     if (!active()) return;
     const jobs = [];
     for (const f of fs.readdirSync(QUEUE).filter((n) => n.endsWith('.json'))) {
@@ -548,5 +564,5 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     await Promise.all([relearn(now), reminders(now), askForDetails(now)]);
   }
   const usage = () => { const u = readJSON(F.usage, {}); return u.day === new Date().toISOString().slice(0, 10) ? u.checks : 0; };
-  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, transactions: books.view, markTransaction: books.mark };
+  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, transactions: books.view, markTransaction: books.mark, destinations: dests };
 }
