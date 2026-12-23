@@ -11,7 +11,7 @@ New messages and photos in the WhatsApp **Accounting** group go through the AI a
 | | State |
 |---|---|
 | WA Observer code | On GitHub `main` (PR #2 merged, commit a1a4216): Send to apps, Test message, Send to node. 62 tests pass. **Not on Hostinger yet**: live still runs the old version. |
-| Ledgerly code | One change, `server/auth.js` (+22 lines, key login for other apps). On GitHub branch **`api-key-login`** (commit ef16729). **Not merged into `main`, no pull request, not on Hostinger.** Ledgerly's own test suite has not been run on it. |
+| Ledgerly code | One change, `server/auth.js` (+22 lines, key login for other apps). Merged into `main` on GitHub (commit ef16729; the branch was deleted). **Not on Hostinger yet.** Ledgerly's own test suite has not been run on it. |
 | Tested | Only on the laptop: local WA Observer (test mode) to a local test copy of Ledgerly (database `ledgerly_wa_test`, from the 7 Dec backup). Drafts #1 Al Banan (PV), #2 Gulf Sands (PV, VAT inside), #3 Main to Ayla AED 15,000 (JV, balanced). Automatic retry also worked when Ledgerly was down. |
 | Rules | Saved only in the laptop's local settings. Full text below, to paste on live. |
 
@@ -25,7 +25,7 @@ Ask Francis before each step that changes Ledgerly (he is careful with the accou
 
 **A. Live Ledgerly**
 1. In live Ledgerly (UI): create a user, for example "WA Observer", role **accountant**, with its own email. Check that account **1213002 Blue Credit Card-7054** exists in the chart.
-2. Run Ledgerly's tests on branch `api-key-login` (needs a test Postgres, see `tests/helpers/db.js`), then open a pull request and merge into `main` once Francis says yes.
+2. Already merged into `main`. If Francis wants, run Ledgerly's tests first (needs a test Postgres, see `tests/helpers/db.js`).
 3. Update live Ledgerly on Hostinger the usual way (see commit c1a8b06, "Go live on Hostinger web hosting with PGlite").
 4. In Hostinger, Ledgerly's Node.js app, environment variables: `API_KEY` = a new long random secret (generate it on the day; never commit it or put it in chat logs), `API_KEY_USER` = the WA Observer user's email. Restart the app.
 5. Check: a request with `Authorization: Bearer <key>` to `/api/accounts` returns 200; a wrong key returns 401. The normal sign-in still works.
