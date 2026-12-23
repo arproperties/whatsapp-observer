@@ -1088,7 +1088,9 @@ $('agentform').onsubmit = async (e) => {
   const a = editing; if (!a) return;
   try {
     await post('/api/agents', { id: a.id, name: $('agentname').value, persona: $('agentpersona').value });
-    if (a.jid) await post('/api/group', { group: a.group, agentId: a.id, rules: $('agentrules').value, on: a.on, own: a.own, learn: $('agentkeep').checked });
+    // only what was edited here: never the on/off switch, which may have changed since this list was loaded
+    const change = { ...($('agentrules').value !== (a.rules || '') && { rules: $('agentrules').value }), ...($('agentkeep').checked !== !!a.learn && { learn: $('agentkeep').checked }) };
+    if (a.jid && Object.keys(change).length) await post('/api/group', { group: a.group, ...change });
     await loadAgents(); editAgent(agents.find((x) => x.id === a.id) || null); say('agentstatus', 'Saved');
     if (cur) loadAi();
   } catch (err) { say('agentstatus', err.message, true); }
