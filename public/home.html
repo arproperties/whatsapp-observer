@@ -91,10 +91,11 @@
   .stage { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .stagehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 2px 4px 0; }
   .stagehead h2 { margin: 0; font: 600 22px var(--display); }
-  .focus { position: relative; overflow: hidden; display: flex; align-items: center; gap: 16px; padding: 18px 22px; min-height: 96px; transition: border-color .5s, box-shadow .5s; }
+  .focus { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; transition: border-color .5s, box-shadow .5s; }
   .focus .av { width: 58px; height: 58px; border-radius: 18px; font-size: 19px; }
   .focus.idle .av { background: var(--surface-2); box-shadow: none; color: var(--mute); }
-  .fmeta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .fhead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+  .fmeta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 200px; }
   .fmeta b { font: 600 21px/1.25 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fmeta .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .state { padding: 6px 13px; border-radius: 999px; font-size: 12px; background: var(--glass); border: 1px solid var(--stroke); color: #c9c5e8; white-space: nowrap; }
@@ -104,7 +105,7 @@
 
   /* the pipeline: an n8n-style canvas. Nodes are placed by layoutFlow(); wires are SVG curves. */
   @property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-  .flow { position: relative; z-index: 5; padding: 18px 22px 16px; } /* above the why panel, so the pause editor can hang over it */
+  .flow { position: relative; z-index: 5; padding: 18px 22px 16px; } /* the pause editor can hang over the page below */
   .nd.edit .box { cursor: pointer; } .nd.edit .box:hover, .nd.edit .box:focus-visible { border-color: var(--p1); box-shadow: 0 0 0 5px rgba(167,139,250,.14), 0 16px 30px -14px rgba(0,0,0,.9); }
   .nd .cog { position: absolute; left: -7px; bottom: -7px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, var(--p1), var(--p2)); color: #fff; border: 3px solid #0b0a18; font-size: 10px; }
   .pop { position: absolute; z-index: 10; width: 350px; max-width: calc(100% - 20px); padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 7px; }
@@ -167,7 +168,6 @@
   .canvas.v .bub { display: none; }
   @keyframes dash { to { stroke-dashoffset: -18; } }
   @keyframes spin-ring { to { --spin: 360deg; } }
-  .whyp { padding: 18px 20px; }
   @keyframes sheen { from { background-position: 150% 0; } to { background-position: -100% 0; } }
   @media (max-width: 1100px) {
     .flowview { grid-template-columns: 1fr; }
@@ -175,8 +175,9 @@
   }
 
   /* ---------- why ---------- */
-  .why { display: flex; flex-direction: column; gap: 12px; }
-  .why h3 { margin: 0; font: 600 16px var(--display); }
+  .why { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--stroke); }
+  .why[hidden], .chips:empty { display: none; }
+  .why p b { color: var(--hi); font-weight: 600; margin-right: 4px; }
   .why p { margin: 0; color: #dcd8f5; line-height: 1.55; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { padding: 5px 10px; border-radius: 999px; background: var(--glass); color: #c9c5e8; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -186,6 +187,8 @@
   .bubble .who span { color: var(--mute); font-weight: 400; }
   .bubble .tx { margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
   .draft { border-left: 0; padding: 12px 15px; border-radius: 14px; background: rgba(244,114,182,.07); border: 1px dashed rgba(244,114,182,.35); white-space: pre-wrap; word-break: break-word; font-size: 13px; }
+  .stage:not(:has(.canvas.v)) .brief { display: none; }
+  .draft.sent { background: rgba(74,222,128,.07); border: 1px solid rgba(74,222,128,.35); }
 
   .empty { color: var(--mute); padding: 30px; text-align: center; border: 1px dashed var(--stroke-2); border-radius: 16px; }
 
@@ -303,9 +306,21 @@
         <button class="btn small" id="golive" type="button" hidden>Back to live</button>
       </div>
       <div class="focus glass idle" id="focus" aria-live="polite">
-        <div class="av" id="focusav">·</div>
-        <div class="fmeta"><span class="label" id="focuslabel">Standing by</span><b id="focusname">No agent is working</b><span class="muted" id="focusgroup">When a message arrives in a group, its agent comes here.</span></div>
-        <span class="state" id="focusstate">Idle</span>
+        <div class="fhead">
+          <div class="av" id="focusav">·</div>
+          <div class="fmeta"><span class="label" id="focuslabel">Standing by</span><b id="focusname">No agent is working</b><span class="muted" id="focusgroup">When a message arrives in a group, its agent comes here.</span></div>
+          <span class="state" id="focusstate">Idle</span>
+          <div class="line" id="whyacts" hidden>
+            <button class="btn small" id="opengroup" type="button">Open group</button>
+            <button class="btn small primary" id="answer" type="button">Answer yourself</button>
+          </div>
+        </div>
+        <div class="why" id="why" hidden>
+          <p><b id="whytitle"></b> <span id="whytext"></span></p>
+          <div class="chips" id="whychips"></div>
+          <div class="bubble" id="whymsg" hidden><div class="who" id="whowho"></div><div class="tx" id="whotx"></div></div>
+          <div class="draft" id="whydraft" hidden></div>
+        </div>
       </div>
       <div class="flow glass"><span class="label">The pipeline</span>
         <div class="canvas" id="canvas"><svg id="wires" aria-hidden="true"></svg><div id="nodes"></div>
@@ -322,20 +337,6 @@
           <p class="muted">The AI holds back this long. If you or someone else answers meanwhile, it sees the answer and stays quiet.</p>
           <div class="seg" id="seghead" role="group" aria-label="Give a person first"></div>
           <span class="muted" id="popstatus" role="status"></span>
-        </div>
-      </div>
-      <div class="lower">
-        <div class="whyp glass why" aria-live="polite">
-          <span class="label" id="whylabel">Why</span>
-          <h3 id="whytitle">Nothing to explain yet</h3>
-          <p id="whytext">When a message arrives in a group, you'll see here why the AI answered it, stayed quiet or skipped it.</p>
-          <div class="chips" id="whychips"></div>
-          <div class="draft" id="whydraft" hidden></div>
-          <div class="bubble" id="whymsg" hidden><div class="who" id="whowho"></div><div class="tx" id="whotx"></div></div>
-          <div class="line" id="whyacts" hidden>
-            <button class="btn small" id="opengroup" type="button">Open group</button>
-            <button class="btn small primary" id="answer" type="button">Answer yourself</button>
-          </div>
         </div>
       </div>
     </div>
@@ -964,7 +965,6 @@ function drawJourney() {
 
 function why(j) {
   const a = j.agent || 'The agent', s = j.steps, chips = [];
-  if (j.agent) chips.push(['Agent: ' + j.agent, 'pink']);
   if (j.rules) chips.push(['Rules: ' + j.rules, 'sky']);
   if (j.hour) chips.push([`${j.hour} of ${j.perHour || 5} AI replies this hour`, '']);
   switch (j.outcome) {
@@ -985,20 +985,18 @@ function why(j) {
 }
 function drawWhy() {
   const j = selected();
-  $('whymsg').hidden = $('whyacts').hidden = !j; $('whydraft').hidden = true;
-  if (!j) {
-    $('whylabel').textContent = 'Why'; $('whytitle').textContent = 'Nothing to explain yet';
-    $('whytext').textContent = 'When a message arrives in a group, you\'ll see here why the AI answered it, stayed quiet or skipped it.';
-    $('whychips').textContent = ''; return;
-  }
+  $('why').hidden = $('whyacts').hidden = !j;
+  if (!j) return;
   const [title, text, chips] = why(j);
-  $('whylabel').textContent = OUT[j.outcome] || 'Why';
-  $('whylabel').className = 'label ' + (j.outcome === 'pending' ? 's-now' : '');
-  $('whytitle').textContent = title; $('whytext').textContent = text;
+  $('whytitle').textContent = title + '.'; $('whytext').textContent = text;
   $('whychips').replaceChildren(...chips.map(([t, c]) => el('span', { className: 'chip ' + c, textContent: t, title: t })));
-  if (j.draft && j.outcome !== 'replied') { $('whydraft').hidden = false; $('whydraft').textContent = 'What it would have said: ' + j.draft; }
-  $('whowho').replaceChildren(j.name || 'Unknown', el('span', { textContent: `${j.group || ''} · ${clock(j.at, false)}` }));
-  $('whotx').textContent = textOf(j);
+  // the pipeline below already shows short messages and replies: repeat them here only when they are cut off there, or on a phone, where it has no bubbles (.brief)
+  const cut = (t) => t.length > 60 || t.includes('\n'), sent = j.outcome === 'replied', out = sent ? j.reply : j.draft;
+  $('whymsg').hidden = false; $('whymsg').classList.toggle('brief', !cut(textOf(j)));
+  $('whowho').textContent = j.name || 'Unknown'; $('whotx').textContent = textOf(j);
+  $('whydraft').hidden = !out; $('whydraft').classList.toggle('brief', !!sent && !cut(out || ''));
+  $('whydraft').classList.toggle('sent', sent);
+  $('whydraft').textContent = out ? (sent ? 'Reply sent: ' : 'What it would have said: ') + out : '';
   const g = groups.some((x) => x.group === j.group);
   $('opengroup').disabled = $('answer').disabled = !g;
 }
@@ -1175,7 +1173,7 @@ $('replyform').onsubmit = async (e) => {
 layoutFlow();
 poll(); loadAgents().catch(() => {}).then(loadJourneys);
 // the page arrives: header, rail and panels rise in, and the small labels decode
-window.fx?.revealAll([document.querySelector('header'), document.querySelector('.rail'), document.querySelector('.stagehead'), document.querySelector('.focus'), document.querySelector('.flow'), ...document.querySelectorAll('.lower > *')].filter(Boolean), 90);
+window.fx?.revealAll([document.querySelector('header'), document.querySelector('.rail'), document.querySelector('.stagehead'), document.querySelector('.focus'), document.querySelector('.flow')].filter(Boolean), 90);
 // AI on/off can change in another tab: refresh the agents now and then
 setInterval(() => { if (!document.hidden) loadAgents().catch(() => {}); }, 30000);
 setTimeout(() => document.querySelectorAll('.label:not([id])').forEach((l, i) => setTimeout(() => window.fx?.scramble(l), i * 120)), 500);
