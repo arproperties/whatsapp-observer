@@ -429,11 +429,11 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     learning = true;
     try {
       for (const [jid, s] of Object.entries(readJSON(F.groups, {}))) {
-        if (!s.learn || now - (s.learnedAt || 0) < LEARN_EVERY) continue;
+        if (!s.on || !s.learn || now - (s.learnedAt || 0) < LEARN_EVERY) continue; // AI off: nothing runs by itself
         try {
           const { rules } = await learn(jid);
           const g = readJSON(F.groups, {});
-          if (!g[jid]?.learn) continue; // switched off while learning
+          if (!g[jid]?.learn || !g[jid].on) continue; // switched off while learning
           g[jid] = { ...g[jid], rules, learnedAt: now }; save(F.groups, g);
           setStatus(jid, 'Rules updated from the chat');
         } catch (e) {

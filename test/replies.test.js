@@ -353,3 +353,10 @@ test('the reminder coming back does not cancel a question that is waiting', asyn
   r.onMessage(J, msg()); r.onMessage(J, msg({ fromMe: true, body: sent[0][1] }));
   await r.tick(later()); assert.equal(sent.length, 2);
 });
+
+test('with AI off, neither messages nor "Keep learning" use the AI', async () => {
+  const { r, calls } = setup(); r.saveGroup(J, { on: false, learn: true });
+  r.onMessage(J, msg()); await r.tick(later());
+  assert.deepEqual([calls.related, calls.reply, calls.learn], [0, 0, 0]); assert.equal(r.journeys().checks, 0);
+  r.saveGroup(J, { on: true }); await r.tick(later()); assert.equal(calls.learn, 1);
+});

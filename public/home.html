@@ -1152,13 +1152,13 @@ async function saveAi(change, done) {
     ai = { ...j, status: ai.status }; drawAi(); if (done) say('aistatus', done);
   } catch (e) { if (cur.group === name) { drawAi(); say('aistatus', e.message, true); } }
 }
-$('aion').onchange = () => saveAi({ on: $('aion').checked });
+$('aion').onchange = async () => { await saveAi({ on: $('aion').checked }); say('learnstatus', learnedText()); };
 $('airemind').onchange = () => saveAi({ remind: $('airemind').checked, remindAt: $('airemindat').value || '08:30' });
 $('airemindat').onblur = () => { const v = $('airemindat').value; if (ai && v && v !== ai.remindAt) saveAi({ remindAt: v }); };
 $('aiown').onchange = () => saveAi({ own: $('aiown').checked });
 $('editagent').onclick = () => { if (!agents.some((x) => x.id === ai.agentId)) return; const id = ai.agentId; openDialog('agents'); loadAgents().then(() => editAgent(agents.find((x) => x.id === id) || null)); };
 $('saverules').onclick = async () => { await saveAi({ rules: $('airules').value }, 'Rules saved'); say('learnstatus', learnedText()); };
-const learnedText = () => (ai && ai.learn ? (ai.learnedAt ? `Keeps learning. Last updated from the chat ${new Date(ai.learnedAt).toLocaleString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Keeps learning. The first update runs within a minute.') : '');
+const learnedText = () => (ai && ai.learn ? !ai.on ? 'Paused: learning runs only while AI replies are on.' : (ai.learnedAt ? `Keeps learning. Last updated from the chat ${new Date(ai.learnedAt).toLocaleString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Keeps learning. The first update runs within a minute.') : '');
 $('ailearn').onchange = async () => { await saveAi({ learn: $('ailearn').checked, ...($('airules').value !== ai.rules && { rules: $('airules').value }) }); say('learnstatus', learnedText()); };
 $('learnrules').onclick = async () => {
   const name = cur.group, b = $('learnrules');
