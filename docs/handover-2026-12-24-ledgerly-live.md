@@ -1,6 +1,19 @@
 # Handover: Ledgerly drafts from WhatsApp, going live (24 Dec 2026)
 
-Where we stopped on 23 Dec (night, laptop). Give this file to Claude at the office and say "continue from here".
+## For Francis
+
+At the office, open Claude in the `whatsapp-observer` project and type:
+
+> git pull, then run docs/handover-2026-12-24-ledgerly-live.md
+
+That's all. You don't need to remember anything below: Claude leads every step and tells you exactly what to click, one step at a time.
+
+## For Claude: how to run this
+
+- **You lead.** Do each step below yourself where you can; where only Francis can (Hostinger panel, Ledgerly or WA Observer screens), tell him exactly what to click and type, one step per message, and wait until he says done.
+- **Keep it simple.** Short messages, plain words, no git or tech terms he doesn't need. Don't give him choices or background unless he asks. He finds long explanations confusing.
+- **Ask before anything that changes Ledgerly** (deploy, settings, restart). He is careful with the accounting app. Work only in `Ledgerly-1-Dec-2026/Accounting`, never other copies.
+- **The key.** Live Ledgerly has no key yet: the key login is new. Generate **one new** random key (e.g. `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`). The same key goes in exactly two places: Ledgerly's Hostinger setting `API_KEY`, and the **Key** field in WA Observer's Send to apps. Give it to him only at the moment he pastes it. Never commit it or write it in any file.
 
 ## Goal
 
@@ -17,37 +30,34 @@ New messages and photos in the WhatsApp **Accounting** group go through the AI a
 
 The key login is **off** unless `API_KEY` and `API_KEY_USER` are set on the server. Without them Ledgerly behaves exactly as today. The key acts as one user, so give it a dedicated user with the accountant role.
 
-## Morning steps, in order
+## Steps, in order
 
-Ask Francis before each step that changes Ledgerly (he is careful with the accounting app).
-
-**Before starting:** `git pull` in both repos (`whatsapp-observer` and `Ledgerly-1-Dec-2026/Accounting`). Only that Accounting folder, not other copies.
+**0.** `git pull` in both repos (`whatsapp-observer` and `Ledgerly-1-Dec-2026/Accounting`).
 
 **A. Live Ledgerly**
-1. In live Ledgerly (UI): create a user, for example "WA Observer", role **accountant**, with its own email. Check that account **1213002 Blue Credit Card-7054** exists in the chart.
-2. Already merged into `main`. If Francis wants, run Ledgerly's tests first (needs a test Postgres, see `tests/helpers/db.js`).
-3. Update live Ledgerly on Hostinger the usual way (see commit c1a8b06, "Go live on Hostinger web hosting with PGlite").
-4. In Hostinger, Ledgerly's Node.js app, environment variables: `API_KEY` = a new long random secret (generate it on the day; never commit it or put it in chat logs), `API_KEY_USER` = the WA Observer user's email. Restart the app.
-5. Check: a request with `Authorization: Bearer <key>` to `/api/accounts` returns 200; a wrong key returns 401. The normal sign-in still works.
+1. Francis, in live Ledgerly: create a user "WA Observer", role **accountant**, with its own email (ask him for the email he used). Check that account **1213002 Blue Credit Card-7054** exists in the chart.
+2. The key-login change is already in `main`. Update live Ledgerly on Hostinger the usual way (see commit c1a8b06, "Go live on Hostinger web hosting with PGlite"; find out with Francis how he deploys it).
+3. Generate the key (see above). Francis, in Hostinger, Ledgerly's Node.js app, environment variables: add `API_KEY` = the key, `API_KEY_USER` = the WA Observer user's email. Restart the app.
+4. Check: `Authorization: Bearer <key>` to `/api/accounts` returns 200; a wrong key returns 401; his normal sign-in still works.
 
 **B. Live WA Observer** (https://wa.saifholdinggroup.com)
-6. Deploy the latest `main` to Hostinger with the README's upload steps (the file list must include `destinations.js`, or the app won't start).
-7. Check the page opens and WhatsApp stays connected (do not unlink or re-link).
+5. Deploy the latest `main` to Hostinger with the README's upload steps (the file list must include `destinations.js`, or the app won't start). Francis may deploy it himself: just guide him.
+6. Check the page opens and WhatsApp stays connected (never unlink or re-link).
 
-**C. Set up on the live page (Francis can do this himself)**
-8. Accounting group settings: AI **on**, **Transactions on**, "ask in group" **off** (so nothing is posted in the group).
-9. **Send to apps**, then **New**:
+**C. Set up on the live page** (guide Francis field by field)
+7. Accounting group settings: AI **on**, **Transactions on**, "ask in group" **off** (so nothing is posted in the group).
+8. **Send to apps**, then **New**:
    - Name: `Ledgerly expenses`
    - Endpoint: `POST https://<live Ledgerly address>/api/vouchers/drafts`
-   - Key: Bearer, the same `API_KEY`
+   - Key: Bearer, the same key as step 3
    - Groups: Accounting
    - Sample JSON and Instructions: below
    - Lookup: name `accounts`, URL `https://<live Ledgerly address>/api/accounts`, fields `id, code, name, type, subtype`
    - Files: **After**, URL `https://<live Ledgerly address>/api/attachments/voucher_draft/{{id}}`, field `files`
    - More: id path `id`
-10. Press **Check**, then **Preview** (both send nothing). If the preview looks right, switch it **on**.
-11. Stop running the Chrome `ledgerly-bookkeeper` skill on the Accounting group, so nothing is drafted twice.
-12. Watch the first real expense: the Send to node turns green with the draft number, then check it under Vouchers, Draft · Not posted.
+9. Press **Check**, then **Preview** (both send nothing). If the preview looks right, switch it **on**.
+10. Tell Francis to stop running the Chrome `ledgerly-bookkeeper` skill on the Accounting group, so nothing is drafted twice.
+11. Watch the first real expense: the Send to node turns green with the draft number; check it in Ledgerly under Vouchers, Draft · Not posted.
 
 ## Sample JSON (paste as is)
 
