@@ -30,7 +30,7 @@ Fields. Use only what the messages and files show. Never guess: use "" (or 0 for
 - kind: expense (we pay a supplier, bill, fee, salary or subcontractor), income (we receive money), transfer (between our own companies, accounts or cards), refund (a deposit or payment given back to a tenant or customer).
 - status: done when a bank proof, receipt or message shows it was paid or received; requested when it is only an invoice, a request or a plan to pay.
 - amount: the total actually paid or received, VAT included. For a requested one, the amount asked for. date: YYYY-MM-DD, the payment date (for a requested one, the invoice date).
-- party: who is paid or who paid us. For a transfer, where the money goes. purpose: what it is for, in a few words.
+- party: who is paid or who paid us. For a transfer, where the money goes. purpose: what it is for, in a few words. Adding money to a fuel account, prepaid card, toll or phone balance is always called a "top-up" here, for example "Fuel account top-up"; use that word for nothing else.
 - company: which of our companies pays or receives. account: the bank account or card used, for example "Main bank" or "card 1234".
 - project: the site, building, unit, camp or department it belongs to.
 - invoice: received when a tax invoice, bill or official receipt from the other side is in the chat (a payment advice, proforma, quotation or bank transfer slip is not one); not_needed for salaries, government and utility payments that have their own receipt, transfers, refunds and income; otherwise missing.
@@ -59,6 +59,8 @@ export function booksContent({ known, context, fresh, files }) {
   return out;
 }
 
+// A top-up of a fuel account or card belongs to no single project, so none is asked for.
+const isTopUp = (t) => t.kind === 'expense' && /\btop[\s-]?up\b/i.test(t.purpose);
 // What the accountant still needs. A requested payment is not chased: it isn't paid yet.
 export function missing(t) {
   const out = [], need = (ok, what) => { if (!ok) out.push(what); };
@@ -69,7 +71,7 @@ export function missing(t) {
   need(t.date, 'payment date');
   if (t.kind !== 'transfer') need(t.company, 'which company');
   need(t.account, t.kind === 'income' ? 'account it was received in' : 'account or card used');
-  if (t.kind !== 'transfer') need(t.project, t.kind === 'expense' ? 'project or building' : 'unit or building');
+  if (t.kind !== 'transfer' && !isTopUp(t)) need(t.project, t.kind === 'expense' ? 'project or building' : 'unit or building');
   need(t.proof, 'payment proof');
   if (t.kind === 'expense') need(t.invoice !== 'missing', 'tax invoice');
   return out;

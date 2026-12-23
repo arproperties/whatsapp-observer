@@ -42,6 +42,11 @@ test('an answer that arrives first completes the transaction, and nothing is ask
   assert.equal(r.transactions(J).length, 1); assert.deepEqual(r.transactions(J)[0].missing, []); assert.equal(r.transactions(J)[0].sources.length, 2);
   await later(30); assert.equal(sent.length, 0);
 });
+test('a fuel or card top-up needs no project, but still a tax invoice', () => {
+  for (const purpose of ['Fuel account top-up', 'Card Top up', 'Toll topup']) assert.deepEqual(missing(tx({ purpose, project: '' })), ['tax invoice']);
+  assert.deepEqual(missing(tx({ purpose: 'Diesel for generator', project: '' })), ['project or building', 'tax invoice']);
+  assert.deepEqual(missing(tx({ kind: 'income', purpose: 'Rent top-up', project: '' })), ['unit or building']);
+});
 test('several payments are asked about in one message', async () => {
   const { sent, post, read, later } = setup({ found: [tx(), tx({ party: 'Other Supplier', amount: 2500, purpose: 'Water', project: '' })] }); post(); await read();
   await later(12); assert.equal(sent.length, 1);
