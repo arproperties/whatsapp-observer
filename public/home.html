@@ -201,11 +201,19 @@
   .x { width: 40px; height: 40px; flex: none; border-radius: 12px; border: 1px solid var(--stroke); background: var(--glass); font-size: 20px; line-height: 1; color: var(--mute); }
   .x:hover { color: var(--txt); background: rgba(255,255,255,.1); }
   .glist { display: flex; flex-direction: column; gap: 6px; }
-  .gitem { text-align: left; display: flex; gap: 10px; align-items: center; padding: 11px 13px; border-radius: 14px; border: 1px solid transparent; background: none; }
-  .gitem:hover { background: var(--glass); border-color: var(--stroke); }
-  .gitem.on { background: rgba(167,139,250,.14); border-color: rgba(167,139,250,.45); }
-  .gitem b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-  .gitem small { color: var(--mute); font: 11px var(--mono); }
+  /* the group panel's tabs: one part at a time; in Chat only the messages scroll */
+  .tabs { display: flex; gap: 4px; margin: 14px 22px 0; padding: 4px; border-radius: 999px; border: 1px solid var(--stroke); background: var(--glass); flex: none; }
+  .tabs button { flex: 1; min-height: 38px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: #c9c5e8; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+  .tabs button:hover { color: #fff; } .tabs button[aria-selected="true"] { color: #fff; background: linear-gradient(135deg, #7c3aed, #db2777); }
+  .pane { display: none; flex-direction: column; gap: 14px; } .pane.on { display: flex; }
+  #pane-chat { flex: 1; min-height: 0; } #pane-chat .line { flex: none; } #pane-chat .msgs { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 2px 2px; } #pane-chat .m { flex: none; }
+  /* the groups panel: the same card and rows as the agents rail */
+  #groupsheet { background: linear-gradient(180deg, #1d1636, #0e0b1d 45%); }
+  #groupsheet .sheethead { border-bottom: 0; padding: 16px 18px 10px; } #groupsheet .sheethead .label { flex: 1; }
+  #groupsheet .sheetbody { padding: 0 12px 14px; gap: 10px; overflow: hidden; }
+  #groupsheet .glist { flex: 1; min-height: 0; overflow-y: auto; gap: 4px; margin: 0 -4px; padding: 2px 4px; }
+  #groupsheet .ag { flex: none; }
+  @media (min-width: 701px) { #groupsheet { top: 12px; bottom: 12px; left: 12px; height: auto; border: 1px solid var(--stroke); border-radius: 24px; } }
   .field, textarea, select { width: 100%; min-height: 42px; border-radius: 12px; border: 1px solid var(--stroke-2); background: var(--surface); color: var(--txt); padding: 9px 13px; }
   textarea { resize: vertical; line-height: 1.5; }
   select { width: auto; padding-right: 30px; }
@@ -246,11 +254,12 @@
   .acts .muted { flex-basis: 100%; margin: 0; }
   .agent { display: flex; gap: 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--stroke); }
   .agent div { min-width: 0; flex: 1; } .agent p { margin: 2px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .agentcard { padding: 14px 16px; border-radius: 18px; border: 1px solid var(--stroke); background: var(--glass); display: flex; flex-direction: column; gap: 8px; }
-  .agentcard .top { display: flex; gap: 10px; align-items: center; } .agentcard .top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .agentcard .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .agentcard details summary { cursor: pointer; font-size: 13px; color: #c9c5e8; }
-  .agentcard pre { white-space: pre-wrap; font: inherit; font-size: 13px; line-height: 1.5; margin: 8px 0 0; color: #ddd9f5; max-height: 260px; overflow: auto; }
+  /* the agents window: the same card and rows as the agents rail */
+  #agents .dbox { overflow: hidden; padding: 14px 12px; gap: 10px; background: linear-gradient(180deg, #1d1636, #0e0b1d 45%) !important; }
+  #agents .railhead { align-items: center; padding: 0 6px; gap: 12px; } #agents .railhead .label { flex: 1; } #agents .x { position: static; }
+  #agenthint { margin: 0; padding: 0 6px; font-size: 13px; } #agents .field, #agents textarea { flex: none; }
+  #agentlist { flex: 1; min-height: 0; } #agentlist .ag { flex: none; }
+  #agentform { min-height: 0; overflow-y: auto; padding: 0 6px 4px; } #agentform > * { flex: none; }
   #agentlist { display: flex; flex-direction: column; gap: 10px; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -337,7 +346,7 @@
 <div class="scrim" id="scrim"></div>
 
 <aside class="sheet left" id="groupsheet" aria-label="Groups" aria-hidden="true">
-  <div class="sheethead"><h2>Your <em>groups</em></h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="sheethead"><span class="label">Your groups</span><span class="muted mono" id="groupcount"></span><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <div class="sheetbody">
     <label class="vh" for="gsearch">Find a group</label>
     <input class="field" id="gsearch" placeholder="Find a group">
@@ -347,7 +356,13 @@
 
 <aside class="sheet" id="sheet" aria-labelledby="title" aria-hidden="true">
   <div class="sheethead"><h2 id="title">Group</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="tabs" role="tablist" aria-label="Group sections">
+    <button type="button" role="tab" id="tab-agent" data-tab="agent" aria-controls="pane-agent">Agent</button>
+    <button type="button" role="tab" id="tab-reply" data-tab="reply" aria-controls="pane-reply">Reply Yourself</button>
+    <button type="button" role="tab" id="tab-chat" data-tab="chat" aria-controls="pane-chat">Chat</button>
+  </div>
   <div class="sheetbody">
+    <div class="pane" id="pane-agent" role="tabpanel" aria-labelledby="tab-agent">
     <section class="panel" id="aipanel" style="display:none" aria-label="AI replies for this group">
       <div class="line">
         <label class="switch"><input type="checkbox" id="aion" role="switch"> <span id="aionlabel">AI replies off</span></label>
@@ -356,24 +371,28 @@
       </div>
       <label class="check"><input type="checkbox" id="aiown"> Also answer messages from the linked phone</label>
       <span class="muted" id="aistatus" role="status"></span>
-      <details id="rulesbox">
-        <summary>Rules for this group</summary>
-        <p class="muted" style="margin:10px 0 0">No need to write them yourself: the AI can read the last week of this chat and draft them. Check the draft, then save it.</p>
+      <div id="rulesbox">
+        <label class="h" for="airules">Rules for this group</label>
+        <p class="muted" style="margin:6px 0 0">No need to write them yourself: the AI can read the last week of this chat and draft them. Check the draft, then save it.</p>
         <div class="line" style="margin-top:10px">
           <button class="btn small" id="learnrules" type="button">✦ Learn from chat</button>
           <label class="check"><input type="checkbox" id="ailearn"> Keep learning (updates the rules by itself once a day)</label>
         </div>
         <span class="muted" id="learnstatus" role="status"></span>
-        <label class="vh" for="airules">Rules for this group</label>
         <textarea id="airules" rows="8" maxlength="4000" style="margin:10px 0" placeholder="For example: Only reply when someone reports a problem or asks a question."></textarea>
         <button class="btn small primary" id="saverules" type="button">Save rules</button>
-      </details>
+      </div>
     </section>
+    </div>
+    <div class="pane" id="pane-reply" role="tabpanel" aria-labelledby="tab-reply">
+    <p class="empty" id="replyoff" style="display:none">You can't reply here: this group is not on the linked WhatsApp number.</p>
     <form class="panel" id="replyform" style="display:none">
-      <label class="h" for="replytext">Reply yourself</label>
-      <textarea id="replytext" rows="2" maxlength="4000" placeholder="Write a message to this group"></textarea>
+      <label class="h" for="replytext">Your message</label>
+      <textarea id="replytext" rows="6" maxlength="4000" placeholder="Write a message to this group"></textarea>
       <div class="line"><button class="btn small primary" id="sendreply">Send to WhatsApp</button><span class="muted" id="replystatus" role="status"></span></div>
     </form>
+    </div>
+    <div class="pane" id="pane-chat" role="tabpanel" aria-labelledby="tab-chat">
     <div class="line">
       <label class="vh" for="date">Day</label>
       <select id="date"></select>
@@ -381,7 +400,8 @@
       <input class="field" id="q" placeholder="Search messages" style="flex:1;min-width:160px;width:auto">
       <a class="btn small" id="dl" href="#" download>Download CSV</a>
     </div>
-    <div class="msgs" id="list"></div>
+    <div class="msgs" id="list" tabindex="0" aria-label="Messages"></div>
+    </div>
   </div>
 </aside>
 
@@ -417,12 +437,11 @@
 
 <div class="dialog" id="agents" role="dialog" aria-modal="true" aria-labelledby="agentstitle">
   <div class="dbox">
-    <button class="x" id="closeagents" type="button" aria-label="Close">×</button>
-    <h2 id="agentstitle">AI <em>agents</em> <span class="muted" style="font-size:13px;font-weight:400">· one per WhatsApp group</span></h2>
-    <p class="muted" style="margin:0">Every group gets its own agent, named after the group, as soon as the app sees it. New agents start with AI replies off. Open one to see what it has learned from its group.</p>
+    <div class="railhead"><span class="label" id="agentstitle">AI agents</span><span class="muted mono" id="agentcount"></span><button class="x" id="closeagents" type="button" aria-label="Close">×</button></div>
+    <p class="muted" id="agenthint">One agent per WhatsApp group. Click one to edit its persona and see what it has learned.</p>
     <input class="field" id="agentsearch" type="search" placeholder="Search agents or groups" aria-label="Search agents or groups">
     <p class="muted bad" id="nokey" style="display:none;margin:0">No Claude key on this server yet, so agents can't reply. Add CLAUDE_API_KEY to settings.json in the data folder.</p>
-    <div id="agentlist"></div>
+    <div class="raillist" id="agentlist"></div>
     <form id="agentform" style="display:none;flex-direction:column;gap:8px">
       <h3 style="font-size:15px;margin:6px 0 0" id="agentformtitle">Edit agent</h3>
       <p class="muted" id="agentgroup" style="margin:0"></p>
@@ -439,7 +458,7 @@
         <span class="muted" id="agentlearnstatus" role="status"></span>
         <textarea id="agentrules" rows="9" maxlength="4000" placeholder="Nothing learned yet. Press Learn from chat, or write rules yourself."></textarea>
       </div>
-      <div class="line"><button class="btn primary">Save agent</button><button type="button" class="btn" id="newagent">Back to the list</button><span class="muted" id="agentstatus" role="status"></span></div>
+      <div class="line"><button class="btn primary">Save agent</button><button type="button" class="btn" id="newagent">Back to the list</button><button type="button" class="btn danger" id="agentdelete">Delete</button><span class="muted" id="agentstatus" role="status"></span></div>
     </form>
   </div>
 </div>
@@ -555,12 +574,17 @@ function whenText(g) {
 function drawGroups() {
   const f = $('gsearch').value.toLowerCase();
   const box = $('groups'); box.textContent = '';
-  for (const g of groups.filter((g) => g.group.toLowerCase().includes(f))) {
-    const b = el('button', { type: 'button', className: 'gitem' + (cur && cur.group === g.group ? ' on' : '') }, [el('b', { textContent: g.group }), el('small', { textContent: whenText(g) })]);
+  const byGroup = new Map(agents.filter((a) => a.jid).map((a) => [a.group, a])), found = groups.filter((g) => g.group.toLowerCase().includes(f));
+  $('groupcount').textContent = groups.length ? `${groups.filter((g) => byGroup.get(g.group)?.on).length} on · ${groups.length}` : '';
+  for (const g of found) {
+    const on = !!byGroup.get(g.group)?.on, when = whenText(g);
+    const b = el('button', { type: 'button', title: g.group, className: 'ag gitem' + (on ? ' on' : '') + (cur && cur.group === g.group ? ' sel' : '') },
+      [avatar(g.group), el('b', { textContent: g.group }), el('small', { textContent: (on ? 'AI on' : 'AI off') + (when ? ' · ' + when : '') }), el('i', { className: 'lt', ariaHidden: 'true' })]);
     b.onclick = () => pick(g.group);
     box.append(b);
   }
   if (!groups.length) box.append(el('div', { className: 'muted', textContent: 'No group messages yet.' }));
+  else if (!found.length) box.append(el('p', { className: 'muted', style: 'padding:8px', textContent: 'No group matches.' }));
 }
 function fillDates(keep) {
   const sel = $('date'), was = sel.value, latestBefore = sel.options[0] && sel.options[0].value;
@@ -568,6 +592,21 @@ function fillDates(keep) {
   [...cur.dates].reverse().forEach((d) => sel.append(el('option', { value: d, textContent: d })));
   if (keep && was && was !== latestBefore && cur.dates.includes(was)) sel.value = was;
 }
+// the group panel's tabs; the last one used stays chosen for the next group
+let tab = 'agent';
+const TABS = [...document.querySelectorAll('.tabs [data-tab]')];
+function showTab(name) {
+  tab = name;
+  for (const b of TABS) { const on = b.dataset.tab === name; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('pane-' + b.dataset.tab).classList.toggle('on', on); }
+}
+TABS.forEach((b, i) => {
+  b.onclick = () => showTab(b.dataset.tab);
+  b.onkeydown = (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!step) return;
+    e.preventDefault(); const n = TABS[(i + step + TABS.length) % TABS.length]; showTab(n.dataset.tab); n.focus();
+  };
+});
+showTab(tab);
 function pick(name, focusReply) {
   const g = groups.find((x) => x.group === name);
   if (!g) return;
@@ -575,6 +614,7 @@ function pick(name, focusReply) {
   $('title').textContent = cur.group;
   knownIds = new Set();
   fillDates(false); drawGroups(); loadDay(false);
+  if (focusReply) showTab('reply');
   openSheet('sheet');
   loadAi().then(() => { if (focusReply && $('replyform').style.display !== 'none') $('replytext').focus(); });
 }
@@ -981,36 +1021,24 @@ async function loadAgents() {
   agents = r.agents;
   $('nokey').style.display = r.hasKey ? 'none' : '';
   drawAgents(); drawRail(); drawJourney();
-  window.fx?.revealAll($('agentlist').children, 45);
+  window.fx?.revealAll([...$('agentlist').children].slice(0, 14), 45);
 }
 function drawAgents() {
   const box = $('agentlist'), q = $('agentsearch').value.trim().toLowerCase(); box.textContent = '';
+  const order = new Map(groups.map((g, i) => [g.group, i]));
+  $('agentcount').textContent = agents.length ? `${agents.filter((a) => a.on).length} on · ${agents.length}` : '';
   const list = agents.filter((a) => !q || `${a.name} ${a.group}`.toLowerCase().includes(q))
-    .sort((a, b) => (b.on - a.on) || (!!b.jid - !!a.jid) || a.name.localeCompare(b.name));
+    .sort((a, b) => (b.on - a.on) || (!!b.jid - !!a.jid) || ((order.get(a.group) ?? 1e9) - (order.get(b.group) ?? 1e9)) || a.name.localeCompare(b.name));
   if (!agents.length) box.append(el('p', { className: 'muted', textContent: 'No agents yet. They appear here as soon as WhatsApp is linked and the groups load.' }));
   else if (!list.length) box.append(el('p', { className: 'muted', textContent: 'No agent matches.' }));
   for (const a of list) {
-    const open = el('button', { type: 'button', className: 'btn small primary', textContent: 'Open' });
-    open.onclick = () => editAgent(a);
-    const top = [el('b', { textContent: a.name }), open];
-    if (!a.jid) {
-      const del = el('button', { type: 'button', className: 'btn small danger', textContent: 'Delete' });
-      del.onclick = async () => {
-        if (!confirm(`Delete "${a.name}"? It is not linked to any group.`)) return;
-        try { await post('/api/agents/delete', { id: a.id }); await loadAgents(); } catch (e) { say('agentstatus', e.message, true); }
-      };
-      top.push(del);
-    }
-    const chips = [el('span', { className: 'chip', textContent: a.jid ? 'Group: ' + a.group : 'Not linked to a group' })];
-    if (a.jid) {
-      chips.push(el('span', { className: 'chip' + (a.on ? ' sky' : ''), textContent: a.on ? 'AI replies on' : 'AI replies off' }));
-      chips.push(el('span', { className: 'chip' + (a.learn ? ' pink' : ''), textContent: a.learn ? 'Keeps learning' : a.rules ? 'Learned' : 'Nothing learned yet' }));
-    }
-    if (a.learnedAt) chips.push(el('span', { className: 'chip', textContent: 'Updated ' + when(a.learnedAt) }));
-    const persona = a.persona ? 'Persona: ' + a.persona.slice(0, 140) + (a.persona.length > 140 ? '…' : '') : 'No persona: it learns its role from the group.';
-    const kids = [el('div', { className: 'top' }, top), el('div', { className: 'chips' }, chips), el('p', { className: 'muted', textContent: persona })];
-    if (a.rules) kids.push(el('details', {}, [el('summary', { textContent: 'What it has learned' }), el('pre', { textContent: a.rules })]));
-    box.append(el('div', { className: 'agentcard tilt' }, kids));
+    // an agent with its own name also shows which group it belongs to
+    const info = [a.jid ? (a.on ? 'AI on' : 'AI off') : 'Not linked to a group', a.jid && !a.autoName && a.name !== a.group && a.group,
+      a.persona ? 'Persona set' : 'No persona', a.learn ? 'Keeps learning' : a.rules && 'Has rules'].filter(Boolean).join(' · ');
+    const b = el('button', { type: 'button', title: `Edit ${a.name}`, className: 'ag' + (a.on ? ' on' : '') },
+      [avatar(a.name), el('b', { textContent: a.name }), el('small', { textContent: info }), el('i', { className: 'lt', ariaHidden: 'true' })]);
+    b.onclick = () => editAgent(a);
+    box.append(b);
   }
 }
 $('agentsearch').oninput = drawAgents;
@@ -1018,7 +1046,8 @@ let editing = null;
 function editAgent(a) {
   editing = a;
   $('agentform').style.display = a ? 'flex' : 'none';
-  $('agentlist').style.display = $('agentsearch').style.display = a ? 'none' : '';
+  $('agentlist').style.display = $('agentsearch').style.display = $('agenthint').style.display = a ? 'none' : '';
+  $('agentdelete').style.display = a && !a.jid ? '' : 'none'; // a group's agent stays with its group
   say('agentstatus', ''); say('agentlearnstatus', '');
   if (!a) return;
   $('agentname').value = a.name; $('agentpersona').value = a.persona || '';
@@ -1029,6 +1058,11 @@ function editAgent(a) {
   $('agentname').focus();
 }
 $('newagent').onclick = () => { editAgent(null); drawAgents(); };
+$('agentdelete').onclick = async () => {
+  const a = editing;
+  if (!a || a.jid || !confirm(`Delete "${a.name}"? It is not linked to any group.`)) return;
+  try { await post('/api/agents/delete', { id: a.id }); await loadAgents(); editAgent(null); } catch (e) { say('agentstatus', e.message, true); }
+};
 $('agentlearn').onclick = async () => {
   const a = editing, b = $('agentlearn');
   if (!a || !a.jid) return;
@@ -1058,7 +1092,7 @@ $('agents').onclick = (e) => { if (e.target === $('agents')) closeDialog('agents
 const statusText = (s) => (s ? `${clock(s.at, false)} · ${s.text}` : '');
 async function loadAi() {
   const name = cur.group;
-  ai = null; $('aipanel').style.display = $('replyform').style.display = 'none';
+  ai = null; $('aipanel').style.display = $('replyform').style.display = $('replyoff').style.display = 'none';
   $('replytext').value = ''; say('replystatus', '');
   await loadAgents();
   const r = await get('/api/group?group=' + enc(name)), j = await r.json();
@@ -1066,9 +1100,10 @@ async function loadAi() {
   $('aipanel').style.display = '';
   $('aion').disabled = $('aiown').disabled = !r.ok;
   $('rulesbox').style.display = r.ok ? '' : 'none';
+  $('replyoff').style.display = r.ok ? 'none' : '';
   if (!r.ok) { $('aiagentname').textContent = '—'; $('aion').checked = false; $('aionlabel').textContent = 'AI replies off'; say('aistatus', j.error, true); return; }
   ai = j; $('replyform').style.display = '';
-  $('airules').value = ai.rules; $('rulesbox').open = !!ai.rules || ai.learn; say('learnstatus', learnedText());
+  $('airules').value = ai.rules; say('learnstatus', learnedText());
   drawAi();
 }
 function drawAi() {
@@ -1111,7 +1146,7 @@ $('learnrules').onclick = async () => {
   try {
     const { rules } = await post('/api/learn', { group: name });
     if (cur.group !== name) return;
-    $('airules').value = rules; $('rulesbox').open = true;
+    $('airules').value = rules;
     say('learnstatus', 'Draft ready from the chat. Check it, edit anything wrong, then press Save rules. Nothing is used until you save.');
   } catch (e) { if (cur.group === name) say('learnstatus', e.message, true); }
   finally { b.disabled = false; }
