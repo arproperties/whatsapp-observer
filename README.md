@@ -10,6 +10,7 @@ Live: https://wa.saifholdinggroup.com (Hostinger Node.js hosting, runs 24/7).
 |---|---|
 | `server.js` | Everything on the server: WhatsApp connection (Baileys 7, no browser), saving CSVs and media, web server, sign-in, API |
 | `replies.js` | AI agents, per-group reply settings, and sending replies typed on the page |
+| `books.js` | Transactions: what the AI is told, the list per group, what counts as missing, and the question to the group |
 | `lib.js` | File helpers: CSVs, attachments, group folders, sign-in limits |
 | `test/` | Tests: `npm test` (no WhatsApp needed) |
 | `public/home.html` | The viewer: every group's agent in a rail on the left; when a message arrives its agent flies to the centre and the message's journey runs through a left-to-right pipeline (received → saved → small-talk filter → pause → quick check → writing → sent). Today's timeline, and why the AI answered or not. Groups open in a side panel with AI settings, typed replies, messages per day, search and CSV download. "Link WhatsApp" popup (QR, Reconnect, Unlink, Forget login) |
@@ -56,6 +57,7 @@ Never commit real values.
 - `auth/`: WhatsApp login. **Deleting it logs WhatsApp out.**
 - `agents.json`, `group-ai.json`: agents, and each group's agent, rules, on/off and keep-learning switches
 - `journeys.json`: what happened to each recent group message (steps, outcome, the AI's reason), for the live page. Last 400, at most 3 days
+- `transactions.json`, `transactions-asked.json`: transactions found per group (newest 1000), and when the group was last asked for details
 - `ai-queue/`, `ai-status.json`, `ai-usage.json`, `outbox/`: messages waiting for the AI, its last result per group, today's count, typed replies
 - `.groups.json`: WhatsApp group numbers and names
 - `pending-media/`: attachments that failed to download; tried again for about a day and a half
@@ -80,6 +82,14 @@ Small talk ("ok", "okay boss", "noted sir 👍", "good morning all", "thanks bro
 
 Recent messages, sender names and pictures of a group with AI on, and the last week of a group's chat when its rules are learned, are sent to Anthropic (the Claude API).
 
+## Transactions
+
+**Check transactions** (per group, off by default) changes the agent's job: instead of replying, it reads the group's messages, pictures and PDFs and keeps a list of expenses, income, own transfers and refunds in the group's **Transactions** tab. It reads after 45 quiet seconds (at most 4 minutes), and only while AI replies are on. An invoice, its bank proof and "paid" become one transaction. Other talk adds nothing.
+
+The AI only reads; `books.js` decides what is missing. Every paid transaction needs amount, date, party, purpose, company, account, project and payment proof; an expense also needs a tax invoice (not for salaries, government and utility payments). Own transfers need less, and unpaid requests are not chased. The group's rules can change what the AI looks for, for example names of companies or which payments need no invoice.
+
+**Ask in the group for missing details** (off by default) sends one message for up to 5 transactions after 10 quiet minutes, at most every 30 minutes, once per transaction. Switching it on never asks about what is already on the list. Nothing is posted to any other system.
+
 ## API
 
 Send `X-Api-Token: <token>` (or `Authorization: Bearer <token>`).
@@ -95,7 +105,7 @@ Send `X-Api-Token: <token>` (or `Authorization: Bearer <token>`).
 
 ## Deploy to Hostinger
 
-1. Zip `server.js`, `lib.js`, `replies.js`, `package.json`, `package-lock.json` and `public/`.
+1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `package.json`, `package-lock.json` and `public/`.
 2. Upload the zip to the site's `public_html`.
 3. Start a Node.js build: Node 22, app type **other**, entry file **server.js**, npm, no build script.
 4. Delete the zip.

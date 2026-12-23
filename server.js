@@ -258,7 +258,7 @@ function chatContext(jid, ids) {
     const file = path.join(dir, `${day}.csv`);
     if (fs.existsSync(file)) rows.push(...parseCsv(fs.readFileSync(file, 'utf8')).slice(1).filter((r) => (r[9] || '').includes(`_${jid}_`)));
   }
-  const all = rows.map((r) => ({ time: r[0], name: r[1], fromMe: r[3] === 'true', type: r[4], body: r[5], media: r[7], id: r[9] })).sort((a, b) => a.time.localeCompare(b.time));
+  const all = rows.map((r) => ({ time: r[0], name: r[1], fromMe: r[3] === 'true', type: r[4], body: r[5], media: r[7], quoted: r[8], id: r[9] })).sort((a, b) => a.time.localeCompare(b.time));
   const fresh = all.filter((m) => want.has(m.id));
   const images = [];
   for (const m of fresh) {
@@ -268,6 +268,23 @@ function chatContext(jid, ids) {
     }
   }
   return { group, context: all.filter((m) => !want.has(m.id)).slice(-30), fresh, images };
+}
+// The files of these messages for the transaction checker: pictures and PDFs, within what one request can carry.
+function chatFiles(jid, messages) {
+  const dir = path.join(GROUPS, groupFolder(jid, groupNames.get(jid))), out = [];
+  let room = 16 * 1024 * 1024;
+  for (const m of messages) {
+    if (!m.media) continue;
+    const file = path.join(dir, m.media), ext = path.extname(file).toLowerCase(), type = ext === '.pdf' ? 'application/pdf' : IMAGE[ext];
+    if (!type || !fs.existsSync(file)) continue;
+    const size = fs.statSync(file).size;
+    if (!size || size > (ext === '.pdf' ? 6 : 3.5) * 1024 * 1024 || size > room) continue;
+    const bytes = fs.readFileSync(file);
+    if (ext === '.pdf' && (bytes.subarray(0, 1024).indexOf('%PDF') < 0 || bytes.includes('/Encrypt'))) continue; // damaged or locked: the AI would refuse the whole request
+    room -= size;
+    out.push({ id: m.id, block: { type: ext === '.pdf' ? 'document' : 'image', source: { type: 'base64', media_type: type, data: bytes.toString('base64') } } });
+  }
+  return out;
 }
 // The last days of a group's chat: a week of text for learning its rules, 3 days with media for the daily reminder.
 function chatHistory(jid, days = 7, media = false) {
@@ -281,7 +298,7 @@ function chatHistory(jid, days = 7, media = false) {
   return { group, messages };
 }
 const replies = createReplies({
-  data: DATA, log, context: chatContext, history: (jid) => chatHistory(jid), recentChat: (jid) => chatHistory(jid, 3, true), tz: TZ,
+  data: DATA, log, context: chatContext, history: (jid) => chatHistory(jid), recentChat: (jid) => chatHistory(jid, 3, true), files: chatFiles, tz: TZ,
   active: () => isOwner && state.status === 'connected',
   dailyLimit: () => Number(liveSetting('AI_DAILY_LIMIT')) || 300,
   ai: () => { const key = liveSetting('CLAUDE_API_KEY'); return key ? claude({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6' }) : null; },
@@ -523,7 +540,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // agents, group AI settings and typed replies: signed-in users only (not the app token)
-    const ai = /^\/api\/(agents|agents\/delete|group|learn|reply|journeys)$/.exec(url.pathname)?.[1];
+    const ai = /^\/api\/(agents|agents\/delete|group|learn|reply|journeys|transactions)$/.exec(url.pathname)?.[1];
     if (ai) {
       if (!loggedIn) return json(res, 401, { error: 'Sign in first' });
       try {
@@ -532,6 +549,7 @@ const server = http.createServer(async (req, res) => {
             const names = readJSON(NAMES_FILE) || {};
             return json(res, 200, { agents: replies.agentsView((jid) => groupFolder(jid, names[jid])), hasKey: !!liveSetting('CLAUDE_API_KEY') });
           }
+          if (ai === 'transactions') return json(res, 200, { list: replies.transactions(jidFor(url.searchParams.get('group'))) });
           if (ai === 'journeys') return json(res, 200, replies.journeys());
           if (ai === 'group') { const jid = jidFor(url.searchParams.get('group')); return json(res, 200, { ...replies.settings(jid), status: replies.status(jid) }); }
           const st = ai === 'reply' && replies.replyStatus(url.searchParams.get('id') || '');
@@ -542,6 +560,10 @@ const server = http.createServer(async (req, res) => {
         if (ai === 'agents') return json(res, 200, replies.saveAgent(b));
         if (ai === 'agents/delete') { replies.deleteAgent(String(b.id || '')); return json(res, 200, { ok: true }); }
         if (ai === 'group') return json(res, 200, replies.saveGroup(jidFor(b.group), b));
+        if (ai === 'transactions') {
+          if (!replies.markTransaction(jidFor(b.group), String(b.id || ''), b.action)) throw new UserError('This transaction is no longer on the list');
+          return json(res, 200, { ok: true });
+        }
         if (ai === 'learn') return json(res, 200, await replies.learn(jidFor(b.group)));
         if (currentState().status !== 'connected') throw new UserError('WhatsApp is not connected');
         return json(res, 200, { id: replies.queueReply(jidFor(b.group), b.text) });

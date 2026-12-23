@@ -11,10 +11,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { writeAtomic } from './lib.js';
+import { createBooks, booksPrompt, booksContent, BOOKS } from './books.js';
 
 // The Pause step, set per group on the page: wait for this many quiet seconds (so a burst of messages is read together),
 // and first give a person this long to answer (0 = no head start).
 export const PAUSE = { quiet: 8, quietMin: 3, quietMax: 60, headStartMax: 300 };
+// A group that checks transactions waits longer: an invoice, its bank proof and "paid" often come minutes apart.
+const BOOKS_QUIET_MS = 45000, BOOKS_MAX_WAIT_MS = 4 * 60000, BOOKS_AT_ONCE = 12;
 const MAX_WAIT_MS = 45000;        // once the head start is over, never wait longer than this for quiet
 const TOO_OLD_MS = 10 * 60000;    // don't answer old messages delivered late
 const SEND_BEFORE_MS = 2 * 60000; // a typed reply that can't go out by then fails instead of arriving late
@@ -102,6 +105,15 @@ ${about(input)}`,
       });
       return parsed(res);
     },
+    // Transactions (see books.js): reads new messages with their files and returns the transactions they add or change.
+    async books(input) {
+      const res = await api.beta.messages.create({
+        model, max_tokens: 16000, output_config: { effort: 'medium', format: BOOKS },
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        system: booksPrompt(input), messages: [{ role: 'user', content: booksContent(input) }],
+      });
+      return parsed(res).transactions;
+    },
     // The daily reminder: reads the last days of the chat and lists what is still open, or says that nothing is.
     async remind({ now, messages, ...input }) {
       const res = await api.beta.messages.create({
@@ -157,13 +169,13 @@ function explain(e) {
 // ---------------- agents, group settings, replies ----------------
 // send(jid, text) sends to WhatsApp. context(jid, ids) returns { group, context, fresh, images }.
 // ai() returns { related, reply }, or null when there is no Claude key.
-export function createReplies({ data, send, context, history = () => ({ group: '', messages: [] }), recentChat = history, tz = 'Asia/Dubai', ai, log = () => {}, dailyLimit = () => 300, active = () => true }) {
+export function createReplies({ data, send, context, history = () => ({ group: '', messages: [] }), recentChat = history, files = () => [], tz = 'Asia/Dubai', ai, log = () => {}, dailyLimit = () => 300, active = () => true }) {
   const F = { agents: path.join(data, 'agents.json'), groups: path.join(data, 'group-ai.json'), status: path.join(data, 'ai-status.json'), usage: path.join(data, 'ai-usage.json'), journeys: path.join(data, 'journeys.json'), sent: path.join(data, 'sent.json') };
   const QUEUE = path.join(data, 'ai-queue'), OUT = path.join(data, 'outbox');
   for (const d of [QUEUE, OUT]) fs.mkdirSync(d, { recursive: true });
   const save = (f, v) => writeAtomic(f, JSON.stringify(v, null, 1));
   const agents = () => readJSON(F.agents, []);
-  const settings = (jid) => ({ agentId: '', rules: '', on: false, own: true, learn: false, learnedAt: 0, quiet: PAUSE.quiet, headStart: 0, remind: false, remindAt: '08:30', remindedOn: '', ...readJSON(F.groups, {})[jid] });
+  const settings = (jid) => ({ agentId: '', rules: '', on: false, own: true, learn: false, learnedAt: 0, quiet: PAUSE.quiet, headStart: 0, remind: false, remindAt: '08:30', remindedOn: '', books: false, booksAsk: false, ...readJSON(F.groups, {})[jid] });
   const setStatus = (jid, text) => { const s = readJSON(F.status, {}); s[jid] = { at: new Date().toISOString(), text }; save(F.status, s); };
   const queueFile = (jid) => path.join(QUEUE, jid.replace(/[^\w@.-]/g, '_') + '.json');
   const clean = (v, max, what) => {
@@ -234,7 +246,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     const secs = (v, keep, min, max) => (v === undefined || v === null || v === '' ? keep : Math.min(max, Math.max(min, Math.round(Number(v)) || 0)));
     const next = { agentId: String(s.agentId || ''), rules: clean(s.rules, LIMITS.rules, 'Rules'), on: s.on === true, own: s.own !== false, learn: s.learn === true, learnedAt: was.learnedAt,
       quiet: secs(s.quiet, was.quiet, PAUSE.quietMin, PAUSE.quietMax), headStart: secs(s.headStart, was.headStart, 0, PAUSE.headStartMax),
-      remind: s.remind === true, remindAt: String(s.remindAt), remindedOn: was.remindedOn };
+      remind: s.remind === true, remindAt: String(s.remindAt), remindedOn: was.remindedOn, books: s.books === true, booksAsk: s.booksAsk === true };
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(next.remindAt)) throw new UserError('Choose a time for the daily reminder');
     // switched on, or moved, to a time that has already passed: start tomorrow instead of sending one right now
     const t = local(Date.now());
@@ -243,6 +255,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     if (next.agentId && !chosen) throw new UserError('Choose an agent from the list');
     if (chosen?.jid && chosen.jid !== jid) throw new UserError('This agent belongs to another group');
     if (next.on && !next.agentId) throw new UserError('Choose an agent before turning AI replies on');
+    if (next.books && next.booksAsk && !(was.books && was.booksAsk && was.on)) books.startAsking(jid);
     save(F.groups, { ...readJSON(F.groups, {}), [jid]: next });
     if (!next.on) { fs.rmSync(queueFile(jid), { force: true }); standDown(jid, 'AI replies were turned off', 'logged'); }
     return next;
@@ -325,6 +338,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     s[sentKey(jid, text)] = { at: now, ai }; save(F.sent, s);
     await send(jid, text);
   };
+  const books = createBooks({ data, log, deliver: (jid, text) => deliver(jid, text, true) });
   function onMessage(jid, m) {
     if (signed(m.body)) return; // our own AI reply, or one from another copy of this app
     // Old messages (WhatsApp sends a backlog when a phone is linked) are only saved: they are never answered, so no journey.
@@ -332,7 +346,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     // Typed on the linked phone: a person answering, or (if the group allows it) a message to answer like any other.
     const mine = m.fromMe && sentBy(jid, m.body), ours = !!mine;
     if (mine?.ai) return; // written by the AI: not a person answering, so messages still waiting keep their turn
-    if (m.fromMe && (!settings(jid).own || ours)) {
+    if (m.fromMe && ((!settings(jid).own && !settings(jid).books) || ours)) {
       humanAt.set(jid, Date.now()); fs.rmSync(queueFile(jid), { force: true });
       if (ours) return; // sent by this app: already on its journey
       standDown(jid, 'A person answered from the linked phone');
@@ -343,10 +357,10 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       const why = SKIPPED[m.type] || (m.type === 'chat' ? 'Small talk, like "ok boss", "thanks" or "good morning"' : 'Not something the AI reads');
       return newJourney(jid, m, 'skipped', step('skip', why), `${why}. Skipped for free.`);
     }
-    const head = settings(jid).headStart * 1000;
+    const reads = settings(jid).books, head = reads ? 0 : settings(jid).headStart * 1000;
     newJourney(jid, m, 'pending', step('done', 'Worth checking'), head ? 'Giving a person the first chance to answer' : 'Waiting for a pause in the chat');
     const q = readJSON(queueFile(jid), { jid, since: Date.now(), ids: [] });
-    q.last = Date.now(); q.ids = [...q.ids, m.id].slice(-20);
+    q.last = Date.now(); q.ids = [...q.ids, m.id].slice(reads ? -100 : -20);
     save(queueFile(jid), q);
     if (head) track({ ids: [m.id] }, (j) => { j.until = q.since + head; });
   }
@@ -362,6 +376,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     const started = Date.now(), cfg = settings(jid), agent = agents().find((a) => a.id === cfg.agentId);
     track({ ids }, (j) => { j.steps.wait = step('done', cfg.headStart ? 'Nobody answered in time' : 'The chat went quiet'); j.agent = agent?.name || j.agent; j.rules = (cfg.rules || '').slice(0, 160); });
     if (!cfg.on || !agent) return finish(ids, 'logged', 'relevant', 'skip', 'AI replies were turned off');
+    if (cfg.books) return readBooks(jid, ids, cfg);
     const stop = (outcome, text) => { setStatus(jid, text); finish(ids, outcome, 'relevant', outcome === 'error' ? 'fail' : 'skip', text); };
     const recent = (sentAt.get(jid) || []).filter((t) => started - t < 3600000);
     if (recent.length >= REPLIES_PER_HOUR) return stop('limit', `Paused: ${REPLIES_PER_HOUR} AI replies in the last hour`);
@@ -394,6 +409,40 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     await deliver(jid, text, true);
     setStatus(jid, `Replied. ${reason}`.trim());
     finish(ids, 'replied', 'reply', 'done', 'Sent to the group', { reason, reply: text, hour: recent.length + 1, perHour: REPLIES_PER_HOUR, repliedAt: Date.now() });
+  }
+
+  // This group checks transactions: the messages go to the list instead of getting a reply.
+  async function readBooks(jid, ids, cfg) {
+    const { group, context: earlier, fresh } = context(jid, ids);
+    if (!fresh.length) return finish(ids, 'skipped', 'relevant', 'skip', 'The messages could not be read back');
+    const total = { added: 0, updated: 0, missing: 0 };
+    for (let i = 0; i < fresh.length; i += BOOKS_AT_ONCE) {
+      const part = fresh.slice(i, i + BOOKS_AT_ONCE), partIds = part.map((m) => m.id), model = ai();
+      const stop = (outcome, why) => { setStatus(jid, why); finish(fresh.slice(i).map((m) => m.id), outcome, 'relevant', outcome === 'error' ? 'fail' : 'skip', why); };
+      if (!model) return stop('error', 'No Claude key on this server yet');
+      if (!takeCheck()) return stop('limit', 'Daily AI limit reached');
+      track({ ids: partIds }, (j) => { j.steps.relevant = step('now', 'Reading for transactions'); });
+      const mark = (m) => (m.fromMe && sentBy(jid, m.body)?.ai ? { ...m, ai: true } : m);
+      const input = { group, rules: cfg.rules, known: books.known(jid, Date.now()), context: [...earlier, ...fresh.slice(0, i)].slice(-30).map(mark), fresh: part, files: files(jid, part) };
+      // one unreadable file makes Claude refuse the whole request: read the messages without the files then
+      const found = await model.books(input).catch((e) => { if (e.status !== 400 || !input.files.length) throw e; log('transactions: files refused', jid, e.message); return model.books({ ...input, files: [] }); });
+      const r = books.record(jid, found, part);
+      for (const k of Object.keys(total)) total[k] += r[k];
+      const n = r.added + r.updated;
+      finish(partIds, n ? 'recorded' : 'unrelated', 'relevant', n ? 'done' : 'skip', n ? `${n} transaction${n > 1 ? 's' : ''} saved${r.missing ? `, ${r.missing} with missing details` : ''}` : 'No transaction in these messages', { books: true });
+    }
+    setStatus(jid, total.added + total.updated ? `Transactions: ${total.added} new, ${total.updated} updated` : 'No transaction in the last messages');
+  }
+  const asking = new Set();
+  function askForDetails(now) {
+    return Promise.all(Object.keys(readJSON(F.groups, {})).map(async (jid) => {
+      const on = () => { const s = settings(jid); return s.on && s.books && s.booksAsk && active(); };
+      if (asking.has(jid) || busy.has(jid) || fs.existsSync(queueFile(jid)) || !on()) return; // new messages first: they may hold the answer
+      asking.add(jid);
+      try { const n = await books.ask(jid, now, on); if (n) setStatus(jid, `Asked the group about ${n} transaction${n > 1 ? 's' : ''}`); }
+      catch (e) { log('asking failed', jid, e.message); setStatus(jid, 'The question about missing details may not have been sent. Check the group.'); }
+      finally { asking.delete(jid); }
+    }));
   }
 
   // ---- rules learned from the chat ----
@@ -481,22 +530,23 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     for (const f of fs.readdirSync(QUEUE).filter((n) => n.endsWith('.json'))) {
       const file = path.join(QUEUE, f), q = readJSON(file, null);
       if (!q || busy.has(q.jid)) continue;
-      const cfg = settings(q.jid), head = cfg.headStart * 1000;
+      const cfg = settings(q.jid), head = cfg.books ? 0 : cfg.headStart * 1000;
+      const quiet = cfg.books ? BOOKS_QUIET_MS : cfg.quiet * 1000, longest = cfg.books ? BOOKS_MAX_WAIT_MS : head + MAX_WAIT_MS;
       if (now - q.since < head) continue; // a person still has the first chance to answer
-      if (now - q.last < cfg.quiet * 1000 && now - q.since < head + MAX_WAIT_MS) continue; // wait for a quiet moment
+      if (now - q.last < quiet && now - q.since < longest) continue; // wait for a quiet moment
       fs.rmSync(file, { force: true });
       if (now - q.last > TOO_OLD_MS) continue;
       busy.add(q.jid);
       jobs.push(answer(q.jid, q.ids)
         .catch((e) => {
           log('ai reply failed', q.jid, e.message); const why = explain(e); setStatus(q.jid, why);
-          track({ ids: q.ids }, (j) => { const k = j.steps.reply ? 'reply' : 'relevant'; j.steps[k] = step('fail', why); Object.assign(j, { outcome: 'error', note: why }); });
+          track({ ids: q.ids }, (j) => { if (j.outcome !== 'pending') return; const k = j.steps.reply ? 'reply' : 'relevant'; j.steps[k] = step('fail', why); Object.assign(j, { outcome: 'error', note: why }); });
         })
         .finally(() => busy.delete(q.jid)));
     }
     await Promise.all(jobs);
-    await Promise.all([relearn(now), reminders(now)]);
+    await Promise.all([relearn(now), reminders(now), askForDetails(now)]);
   }
   const usage = () => { const u = readJSON(F.usage, {}); return u.day === new Date().toISOString().slice(0, 10) ? u.checks : 0; };
-  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick };
+  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, transactions: books.view, markTransaction: books.mark };
 }

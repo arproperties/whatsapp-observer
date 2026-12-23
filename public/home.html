@@ -208,6 +208,13 @@
   .tabs { display: flex; gap: 4px; margin: 14px 22px 0; padding: 4px; border-radius: 999px; border: 1px solid var(--stroke); background: var(--glass); flex: none; }
   .tabs button { flex: 1; min-height: 38px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: #c9c5e8; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
   .tabs button:hover { color: #fff; } .tabs button[aria-selected="true"] { color: #fff; background: linear-gradient(135deg, #7c3aed, #db2777); }
+  .tabs button[hidden] { display: none; }
+  .tr { border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); padding: 11px 14px; }
+  .tr summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; cursor: pointer; list-style: none; }
+  .tr summary::-webkit-details-marker { display: none; }
+  .tr summary b { flex: 1; min-width: 55%; font-weight: 600; overflow-wrap: anywhere; } .tr .amt { font: 600 14px var(--mono); white-space: nowrap; }
+  .tr .sub { flex-basis: 100%; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; } .tr .need { flex-basis: 100%; color: var(--warn); font-size: 13px; } .tr .good { color: var(--ok); }
+  .tr dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 12px 0; font-size: 13px; } .tr dt { color: var(--mute); } .tr dd { margin: 0; overflow-wrap: anywhere; }
   .pane { display: none; flex-direction: column; gap: 14px; } .pane.on { display: flex; }
   #pane-chat { flex: 1; min-height: 0; } #pane-chat .line { flex: none; } #pane-chat .msgs { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 2px 2px; } #pane-chat .m { flex: none; }
   /* the groups panel: the same card and rows as the agents rail */
@@ -359,6 +366,7 @@
   <div class="sheethead"><h2 id="title">Group</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <div class="tabs" role="tablist" aria-label="Group sections">
     <button type="button" role="tab" id="tab-agent" data-tab="agent" aria-controls="pane-agent">Agent</button>
+    <button type="button" role="tab" id="tab-books" data-tab="books" aria-controls="pane-books" hidden>Transactions</button>
     <button type="button" role="tab" id="tab-reply" data-tab="reply" aria-controls="pane-reply">Reply Yourself</button>
     <button type="button" role="tab" id="tab-chat" data-tab="chat" aria-controls="pane-chat">Chat</button>
   </div>
@@ -377,6 +385,7 @@
         <input class="field" type="time" id="airemindat" required style="width:auto;min-height:36px;padding:4px 10px;color-scheme:dark">
         <span class="muted" id="remindhint"></span>
       </div>
+      <label class="check"><input type="checkbox" id="aibooks"> Check transactions (expenses and income) instead of replying</label>
       <span class="muted" id="aistatus" role="status"></span>
       <div id="rulesbox">
         <label class="h" for="airules">Rules for this group</label>
@@ -390,6 +399,14 @@
         <button class="btn small primary" id="saverules" type="button">Save rules</button>
       </div>
     </section>
+    </div>
+    <div class="pane" id="pane-books" role="tabpanel" aria-labelledby="tab-books">
+      <section class="panel" aria-label="Transaction settings">
+        <label class="check"><input type="checkbox" id="booksask"> Ask in the group for missing details</label>
+        <span class="muted" id="bookshint"></span>
+      </section>
+      <div class="line"><span class="muted" id="bookscount" role="status" style="flex:1"></span><label class="check"><input type="checkbox" id="booksonly"> Only with missing details</label></div>
+      <div class="msgs" id="bookslist"></div>
     </div>
     <div class="pane" id="pane-reply" role="tabpanel" aria-labelledby="tab-reply">
     <p class="empty" id="replyoff" style="display:none">You can't reply here: this group is not on the linked WhatsApp number.</p>
@@ -603,14 +620,16 @@ function fillDates(keep) {
 let tab = 'agent';
 const TABS = [...document.querySelectorAll('.tabs [data-tab]')];
 function showTab(name) {
+  if (name === 'books' && $('tab-books').hidden) name = 'agent';
   tab = name;
+  if (name === 'books') loadBooks();
   for (const b of TABS) { const on = b.dataset.tab === name; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('pane-' + b.dataset.tab).classList.toggle('on', on); }
 }
 TABS.forEach((b, i) => {
   b.onclick = () => showTab(b.dataset.tab);
   b.onkeydown = (e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!step) return;
-    e.preventDefault(); const n = TABS[(i + step + TABS.length) % TABS.length]; showTab(n.dataset.tab); n.focus();
+    e.preventDefault(); const open = TABS.filter((x) => !x.hidden), n = open[(open.indexOf(b) + step + open.length) % open.length]; showTab(n.dataset.tab); n.focus();
   };
 });
 showTab(tab);
@@ -663,7 +682,7 @@ $('q').oninput = () => drawRows(null);
 // ---------------- journeys: the live map, the timeline and the "why" panel ----------------
 let journeys = [], selId = null, follow = true, quietGroup = null; // quietGroup: chosen on the left, but with no journey yet
 const STEP = ['filter', 'wait', 'relevant', 'reply'];
-const OUT = { pending: 'Happening now', replied: 'Replied', noreply: 'AI chose not to reply', unrelated: 'Not for the agent', skipped: 'Skipped for free',
+const OUT = { pending: 'Happening now', replied: 'Replied', noreply: 'AI chose not to reply', unrelated: 'Not for the agent', skipped: 'Skipped for free', recorded: 'Transaction saved',
   logged: 'Saved only, AI off', person: 'Written by a person', 'stood-down': 'A person answered first', limit: 'Paused by a limit', error: 'Problem' };
 
 async function loadJourneys() {
@@ -985,7 +1004,9 @@ function why(j) {
       return ['Waiting for a pause', 'The AI waits for 8 quiet seconds, so several messages in a row are read together, and nobody gets interrupted mid-thought.', chips];
     case 'replied': return ['Why the AI answered', j.reason || `${a} decided this needed an answer.`, chips];
     case 'noreply': return ['Why the AI stayed quiet', j.reason || `${a} read the chat and decided no reply was needed.`, chips];
-    case 'unrelated': return ['Why the AI didn\'t answer', `The quick check found this isn't about ${a}'s work, so the main model was never asked. No extra cost.`, chips];
+    case 'recorded': return ['Saved to the transactions list', (j.note || 'Saved') + '. Open the group and its Transactions tab to see it.', chips];
+    case 'unrelated': if (j.books) return ['No transaction', 'The AI read this and found no payment, invoice or income in it. Nothing was added to the list.', chips];
+      return ['Why the AI didn\'t answer', `The quick check found this isn't about ${a}'s work, so the main model was never asked. No extra cost.`, chips];
     case 'stood-down': return ['Why the AI stood down', (j.note || 'A person answered first.') + ' The AI never talks over a person.' + (j.reason ? ' Its own reasoning was: ' + j.reason : ''), chips];
     case 'person': return ['Written by a person', 'This came from the linked phone, typed by a person. Any AI reply waiting in this group was cancelled.', []];
     case 'logged': return ['Saved, not answered', (j.note || 'AI replies are off for this group.') + ' Turn AI replies on in the group to let an agent answer.', []];
@@ -1102,13 +1123,14 @@ $('agents').onclick = (e) => { if (e.target === $('agents')) closeDialog('agents
 const statusText = (s) => (s ? `${clock(s.at, false)} · ${s.text}` : '');
 async function loadAi() {
   const name = cur.group;
-  ai = null; $('aipanel').style.display = $('replyform').style.display = $('replyoff').style.display = 'none';
+  ai = null; $('tab-books').hidden = true; $('bookslist').textContent = ''; books = []; if (tab === 'books') showTab('agent');
+  $('aipanel').style.display = $('replyform').style.display = $('replyoff').style.display = 'none';
   $('replytext').value = ''; say('replystatus', '');
   await loadAgents();
   const r = await get('/api/group?group=' + enc(name)), j = await r.json();
   if (!cur || cur.group !== name) return;
   $('aipanel').style.display = '';
-  $('aion').disabled = $('aiown').disabled = $('airemind').disabled = $('airemindat').disabled = !r.ok;
+  $('aion').disabled = $('aiown').disabled = $('airemind').disabled = $('airemindat').disabled = $('aibooks').disabled = !r.ok;
   $('rulesbox').style.display = r.ok ? '' : 'none';
   $('replyoff').style.display = r.ok ? 'none' : '';
   if (!r.ok) { $('aiagentname').textContent = '—'; $('aion').checked = false; $('aionlabel').textContent = 'AI replies off'; say('aistatus', j.error, true); return; }
@@ -1124,17 +1146,21 @@ function drawAi() {
   $('aiown').checked = ai.own; $('ailearn').checked = ai.learn; $('aion').checked = ai.on; $('airemind').checked = !!ai.remind;
   if (document.activeElement !== $('airemindat')) $('airemindat').value = ai.remindAt || '08:30';
   $('remindhint').textContent = ai.remind && !ai.on ? 'Works only while AI replies are on.' : 'One message about what is still open. Nothing open, nothing sent.';
+  $('aibooks').checked = !!ai.books; $('tab-books').hidden = !ai.books; if (!ai.books && tab === 'books') showTab('agent');
+  $('booksask').checked = !!ai.booksAsk;
+  $('bookshint').textContent = !ai.on ? 'Paused: transactions are read only while AI replies are on.' : ai.booksAsk ? 'One message after 10 quiet minutes, once per transaction.' : 'Off: the list is only shown here, nothing is written in the group.';
   $('aionlabel').textContent = ai.on ? 'AI replies on' : 'AI replies off';
   say('aistatus', statusText(ai.status));
 }
 async function loadStatus() {
   const name = cur.group, at = saves;
   if (!ai) return;
+  if (tab === 'books') loadBooks();
   const r = await get('/api/group?group=' + enc(name)); if (!r.ok) return;
   const j = await r.json();
   if (ai && cur.group === name && j.status && j.status.at !== (ai.status || {}).at) { ai.status = j.status; say('aistatus', statusText(ai.status)); }
   // switched in another tab or by someone else: show it here too
-  if (ai && cur.group === name && at === saves && ['on', 'own', 'learn', 'remind', 'remindAt'].some((k) => j[k] !== ai[k])) { Object.assign(ai, { on: j.on, own: j.own, learn: j.learn, remind: j.remind, remindAt: j.remindAt }); drawAi(); }
+  if (ai && cur.group === name && at === saves && ['on', 'own', 'learn', 'remind', 'remindAt', 'books', 'booksAsk'].some((k) => j[k] !== ai[k])) { Object.assign(ai, { books: j.books, booksAsk: j.booksAsk, on: j.on, own: j.own, learn: j.learn, remind: j.remind, remindAt: j.remindAt }); drawAi(); }
   // rules updated by "keep learning": show them, unless the manager is editing the box
   if (ai && cur.group === name && j.learnedAt !== ai.learnedAt) {
     if ($('airules').value === ai.rules) $('airules').value = j.rules;
@@ -1155,6 +1181,45 @@ async function saveAi(change, done) {
 $('aion').onchange = async () => { await saveAi({ on: $('aion').checked }); say('learnstatus', learnedText()); };
 $('airemind').onchange = () => saveAi({ remind: $('airemind').checked, remindAt: $('airemindat').value || '08:30' });
 $('airemindat').onblur = () => { const v = $('airemindat').value; if (ai && v && v !== ai.remindAt) saveAi({ remindAt: v }); };
+$('aibooks').onchange = () => saveAi({ books: $('aibooks').checked });
+$('booksask').onchange = () => saveAi({ booksAsk: $('booksask').checked });
+
+// ---------------- transactions (books.js on the server) ----------------
+let books = [], booksKey = '';
+const KINDS = { expense: 'Expense', income: 'Income', transfer: 'Own transfer', refund: 'Refund' };
+async function loadBooks() {
+  const name = cur && cur.group; if (!name || !ai || !ai.books) return;
+  const r = await get('/api/transactions?group=' + enc(name)); if (!r.ok || !cur || cur.group !== name) return;
+  const j = await r.json(), key = name + JSON.stringify(j.list);
+  if (key === booksKey && $('bookslist').childElementCount) return;
+  booksKey = key; books = j.list; drawBooks();
+}
+function drawBooks() {
+  const open = new Set([...document.querySelectorAll('.tr[open]')].map((x) => x.dataset.id)), only = $('booksonly').checked;
+  const bad = books.filter((t) => t.missing.length).length, unpaid = books.filter((t) => t.status === 'requested' && !t.missing.length).length;
+  $('bookscount').textContent = books.length ? `${books.length} transactions · ${bad} with missing details · ${unpaid} not paid yet` : '';
+  const show = books.filter((t) => !only || t.missing.length);
+  $('bookslist').replaceChildren(...(show.length ? show.map((t) => trRow(t, open.has(t.id))) : [el('div', { className: 'empty', textContent: books.length ? 'Nothing is missing.' : 'No transactions yet. New payments in this group will show here.' })]));
+}
+function trRow(t, open) {
+  const amount = t.amount ? `${t.currency || 'AED'} ${t.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'No amount';
+  const state = t.missing.length ? ['need', `Missing: ${t.missing.join(', ')}${t.askedAt ? ' · not asked again' : ''}`] : t.status === 'requested' ? ['sub', 'Not paid yet'] : ['need good', 'Complete ✓'];
+  const box = el('details', { className: 'tr', open }, [el('summary', {}, [
+    el('b', { textContent: t.party || t.purpose || 'Unknown' }), el('span', { className: 'amt', textContent: amount }),
+    el('span', { className: 'sub', textContent: [KINDS[t.kind], t.date, t.purpose].filter(Boolean).join(' · ') }), el('span', { className: state[0], textContent: state[1] }),
+    t.duplicateOf ? el('span', { className: 'need', textContent: 'May be a duplicate of another transaction' }) : null])]);
+  box.dataset.id = t.id;
+  const dl = el('dl');
+  for (const [k, v] of [['Company', t.company], ['Account', t.account], ['Project', t.project], ['Invoice no.', t.invoice_no], ['Tax invoice', { received: 'Received', missing: 'Missing', not_needed: 'Not needed' }[t.invoice]], ['Payment proof', t.proof ? 'Received' : 'Not seen'], ['Note', t.note]]) if (v) dl.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
+  dl.append(el('dt', { textContent: 'From' }), el('dd', {}, t.sources.map((s) => {
+    const label = `${s.time.slice(5, 16)} ${s.text || 'Photo'}`;
+    return el('div', {}, [s.file ? el('a', { href: `/groups/${enc(cur.group)}/media/${enc(s.file.replace(/^media[\\/]/, ''))}`, target: '_blank', rel: 'noopener', textContent: label }) : label]);
+  })));
+  const act = (label, action) => { const b = el('button', { type: 'button', className: 'btn small', textContent: label }); b.onclick = async () => { b.disabled = true; try { await post('/api/transactions', { group: cur.group, id: t.id, action }); await loadBooks(); } catch (e) { b.disabled = false; $('bookscount').textContent = e.message; } }; return b; };
+  box.append(dl, el('div', { className: 'line' }, [t.state === 'ok' ? act('Check it again', 'undo') : t.missing.length ? act('Complete as it is', 'ok') : null, act('Not a transaction', 'remove')]));
+  return box;
+}
+$('booksonly').onchange = drawBooks;
 $('aiown').onchange = () => saveAi({ own: $('aiown').checked });
 $('editagent').onclick = () => { if (!agents.some((x) => x.id === ai.agentId)) return; const id = ai.agentId; openDialog('agents'); loadAgents().then(() => editAgent(agents.find((x) => x.id === id) || null)); };
 $('saverules').onclick = async () => { await saveAi({ rules: $('airules').value }, 'Rules saved'); say('learnstatus', learnedText()); };
