@@ -11,6 +11,7 @@ Live: https://wa.saifholdinggroup.com (Hostinger Node.js hosting, runs 24/7).
 | `server.js` | Everything on the server: WhatsApp connection (Baileys 7, no browser), saving CSVs and media, web server, sign-in, API |
 | `replies.js` | AI agents, per-group reply settings, and sending replies typed on the page |
 | `books.js` | Transactions: what the AI is told, the list per group, what counts as missing, and the question to the group |
+| `destinations.js` | Send to apps: other apps (Ledgerly, saifsys, ...) that receive the transactions, set up on the page; the AI fills each app's own JSON structure, plain code sends it once, retries and logs it |
 | `lib.js` | File helpers: CSVs, attachments, group folders, sign-in limits |
 | `test/` | Tests: `npm test` (no WhatsApp needed) |
 | `public/home.html` | The viewer: every group's agent in a rail on the left; when a message arrives its agent flies to the centre and the message's journey runs through a left-to-right pipeline (received → saved → small-talk filter → pause → quick check → writing → sent). Today's timeline, and why the AI answered or not. Groups open in a side panel with AI settings, typed replies, messages per day, search and CSV download. "Link WhatsApp" popup (QR, Reconnect, Unlink, Forget login) |
@@ -103,9 +104,25 @@ Send `X-Api-Token: <token>` (or `Authorization: Bearer <token>`).
 | `GET /groups/<group>/today.csv` or `/<YYYY-MM-DD>.csv` | One day's messages |
 | `GET /groups/<group>/media/<file>` | An attachment |
 
+## Send to apps
+
+Transactions read from a group can go to other apps automatically, with no approval step. Click the **Send to** node at the end of the pipeline (or **Send to apps**) and add a destination: any name, the endpoint (method and URL), a key (sent as `Authorization: Bearer` or an own header; never shown back on the page), the groups that feed it, one **sample JSON** of what the endpoint accepts, plain-language **instructions** for the AI, up to 5 **lookups** (GET addresses read with the same key, for lists to pick ids from, such as a chart of accounts; "keep only these fields" makes long lists short) and how **files** go (none, with the data as a multipart form, or after the record to its own address with `{{id}}`).
+
+For each new or changed transaction the AI fills exactly the sample's structure, reading the transaction, its messages and its files (invoice, bank slip), or decides it does not belong in that app and says why. Then plain code sends it:
+
+- once per destination and transaction (`deliveries.json`), with an `Idempotency-Key` header; a new file on a sent transaction is added to the same record, nothing else is resent unless an update address is set;
+- an app that is down (5xx, 408, 429, no answer) is tried again after 1, 5, 30 and 120 minutes; a refused record (other 4xx) is not, and the log shows the app's answer;
+- one stopped mid-send by a restart is never resent by itself: it waits for **Send again** on the page.
+
+The page shows every delivery with what was sent and what came back, **Check connection**, and **Preview** (what the AI would send for the latest transaction, without sending). App-specific rules, such as amounts in fils or a note's length limit, go in the instructions, not the code.
+
+## Test mode
+
+With `NO_WHATSAPP=1` the pipeline still runs: a **Test message** button sends a typed message, with an optional photo or PDF, through it as if posted in the group. Replies are only saved in the chat on the page, never sent to WhatsApp. The test route is refused when WhatsApp is on.
+
 ## Deploy to Hostinger
 
-1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `package.json`, `package-lock.json` and `public/`.
+1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `destinations.js`, `package.json`, `package-lock.json` and `public/`. Every `.js` file at the top must be in it: a missing one stops the app from starting.
 2. Upload the zip to the site's `public_html`.
 3. Start a Node.js build: Node 22, app type **other**, entry file **server.js**, npm, no build script.
 4. Delete the zip.

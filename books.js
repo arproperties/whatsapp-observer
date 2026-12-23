@@ -98,7 +98,7 @@ export function createBooks({ data, deliver, log = () => {} }) {
   // Save what the AI read. fresh: the messages it was shown, in order (m1, m2 ...).
   function record(jid, found, fresh, now = Date.now()) {
     return change(jid, (l) => {
-      const done = { added: 0, updated: 0, missing: 0 };
+      const done = { added: 0, updated: 0, missing: 0, changed: [] };
       for (const r of Array.isArray(found) ? found : []) {
         const src = (r.messages || []).map((m) => fresh[Number(/^m(\d+)$/.exec(m)?.[1]) - 1]).filter(Boolean)
           .map((m) => ({ id: m.id, time: m.time, name: m.name || '', text: String(m.body || '').slice(0, 300), file: m.media || '' }));
@@ -114,6 +114,7 @@ export function createBooks({ data, deliver, log = () => {} }) {
         t.updatedAt = now;
         if (!old) l.push(t);
         done[old ? 'updated' : 'added']++;
+        done.changed.push(t.id);
         if (missing(t).length) done.missing++;
       }
       return done;
@@ -142,5 +143,7 @@ export function createBooks({ data, deliver, log = () => {} }) {
     try { await deliver(jid, question(due)); } catch (e) { log('asking for details failed', jid, e.message); throw e; }
     return due.length;
   }
-  return { known, record, view, mark, startAsking, ask };
+  // the full records of these ids, as they stand now (for the destinations)
+  const byIds = (jid, ids) => all(jid).filter((t) => ids.includes(t.id) && t.state !== 'removed');
+  return { known, record, view, mark, startAsking, ask, byIds };
 }

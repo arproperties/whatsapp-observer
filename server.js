@@ -19,6 +19,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { CSV_HEADER, safeName, csvLine, groupFolder, writeAtomic, writeMedia, findMessage, setMediaFile, tidyGroups, loginLimiter, parseCsv } from './lib.js';
 import { createReplies, claude, UserError } from './replies.js';
+import { DestError } from './destinations.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.DATA_DIR || path.join(HERE, 'data');
@@ -299,11 +300,43 @@ function chatHistory(jid, days = 7, media = false) {
 }
 const replies = createReplies({
   data: DATA, log, context: chatContext, history: (jid) => chatHistory(jid), recentChat: (jid) => chatHistory(jid, 3, true), files: chatFiles, tz: TZ,
-  active: () => isOwner && state.status === 'connected',
+  mediaFile: (jid, rel) => { const dir = path.join(GROUPS, groupFolder(jid, groupNames.get(jid))), f = path.resolve(dir, rel); return f.startsWith(dir + path.sep) ? f : ''; },
+  // test mode (NO_WHATSAPP): the pipeline runs on test messages typed on the page; nothing reaches WhatsApp
+  active: () => WA_OFF || (isOwner && state.status === 'connected'),
   dailyLimit: () => Number(liveSetting('AI_DAILY_LIMIT')) || 300,
   ai: () => { const key = liveSetting('CLAUDE_API_KEY'); return key ? claude({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6' }) : null; },
-  send: async (jid, text) => { if (!(await sock.sendMessage(jid, { text }))?.key?.id) throw new Error('not sent'); },
+  send: async (jid, text) => {
+    if (WA_OFF) return testSent(jid, text); // test mode: shown in the chat on the page only
+    if (!(await sock.sendMessage(jid, { text }))?.key?.id) throw new Error('not sent');
+  },
 });
+
+// ---------------- test mode: messages typed on the page instead of WhatsApp ----------------
+// Only with NO_WHATSAPP. A test message goes through exactly what a real one does: saved, then the pipeline.
+function testMessage(b) {
+  const group = String(b.group || ''), jid = jidFor(group);
+  const text = String(b.text || '').trim().slice(0, 4000), name = String(b.name || '').trim().slice(0, 60) || 'Test sender';
+  const f = b.file && typeof b.file.data === 'string' ? b.file : null;
+  if (!text && !f) throw new UserError('Type a message or attach a file');
+  const when = new Date(), id = `false_${jid}_TEST${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+  let type = 'chat', mediaFile = '', body = text;
+  if (f) {
+    const buf = Buffer.from(f.data, 'base64'), fname = safeName(String(f.name || 'file')).slice(-80) || 'file';
+    if (!buf.length || buf.length > MAX_MEDIA) throw new UserError('The file is empty or too big');
+    const ext = path.extname(fname).toLowerCase();
+    type = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? 'image' : 'document';
+    if (type === 'document' && !body) body = fname;
+    mediaFile = writeMedia(path.join(GROUPS, group), `${Math.floor(when.getTime() / 1000)}_${fname}`, buf);
+  }
+  saveRow(group, when, [localStamp(when), name, '', 'false', type, body, f ? 'true' : 'false', mediaFile, '', id], id);
+  replies.onMessage(jid, { id, when: when.getTime(), fromMe: false, type, body, mediaFile, name, group });
+  log('test message', group, type);
+  return { id };
+}
+function testSent(jid, text) {
+  const group = groupFolder(jid, groupNames.get(jid)), when = new Date(), id = `true_${jid}_TEST${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+  saveRow(group, when, [localStamp(when), 'AI (test, not sent)', '', 'true', 'chat', text, 'false', '', '', id], id);
+}
 
 async function connect() {
   const my = ++gen;
@@ -465,9 +498,9 @@ const page = (res, file) => {
     'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'" });
   res.end(fs.readFileSync(path.join(HERE, 'public', file)));
 };
-const readJson = async (req) => {
+const readJson = async (req, max = 1e5) => {
   const parts = []; let size = 0;
-  for await (const c of req) { size += c.length; if (size > 1e5) throw new UserError('That is too long'); parts.push(c); }
+  for await (const c of req) { size += c.length; if (size > max) throw new UserError('That is too long'); parts.push(c); }
   try { return JSON.parse(Buffer.concat(parts).toString('utf8')) || {}; } catch { throw new UserError('Bad request'); }
 };
 const readBody = (req) => new Promise((ok) => { let b = ''; req.on('data', (d) => { b += d; if (b.length > 1e4) req.destroy(); }); req.on('end', () => ok(b)); });
@@ -537,6 +570,40 @@ const server = http.createServer(async (req, res) => {
       if (isOwner) await deviceAction(act[1]);
       else fs.writeFileSync(CMD_FILE, JSON.stringify({ action: act[1], at: Date.now() }));
       return json(res, 200, { ok: true, action: act[1] });
+    }
+
+    // destinations (other apps that receive transactions) and test messages: signed-in users only
+    const dest = /^\/api\/(destinations|destinations\/delete|destinations\/check|destinations\/preview|destinations\/again|test-message)$/.exec(url.pathname)?.[1];
+    if (dest) {
+      if (!loggedIn) return json(res, 401, { error: 'Sign in first' });
+      const D = replies.destinations;
+      try {
+        if (req.method === 'GET' && dest === 'destinations') {
+          const names = readJSON(NAMES_FILE) || {};
+          return json(res, 200, { list: D.list(), log: D.log(), test: WA_OFF,
+            groups: Object.entries(names).map(([jid, n]) => ({ jid, group: groupFolder(jid, n) })).sort((a, b) => a.group.localeCompare(b.group)) });
+        }
+        if (req.method !== 'POST' || req.headers['x-wa-action'] !== '1') return json(res, 405, { error: 'Use POST' });
+        if (dest === 'test-message') {
+          if (!WA_OFF) throw new UserError('Test messages work only when WhatsApp is off (test mode)');
+          return json(res, 200, testMessage(await readJson(req, 16e6)));
+        }
+        const b = await readJson(req);
+        if (dest === 'destinations') return json(res, 200, D.save(b));
+        if (dest === 'destinations/delete') { D.remove(String(b.id || '')); return json(res, 200, { ok: true }); }
+        if (dest === 'destinations/check') return json(res, 200, { results: await D.check(String(b.id || '')) });
+        if (dest === 'destinations/again') { D.again(String(b.key || '')); return json(res, 200, { ok: true }); }
+        if (dest === 'destinations/preview') {
+          const d = D.list().find((x) => x.id === b.id);
+          if (!d) throw new UserError('This destination no longer exists');
+          const jid = d.groups[0], tx = jid && replies.transactions(jid)[0];
+          if (!tx) throw new UserError('No transaction yet in the linked group to try it on');
+          return json(res, 200, { tx, ...(await D.preview(d.id, { ...tx, jid })) });
+        }
+      } catch (e) {
+        if (e instanceof UserError || e instanceof DestError) return json(res, 400, { error: e.message });
+        throw e;
+      }
     }
 
     // agents, group AI settings and typed replies: signed-in users only (not the app token)
@@ -629,4 +696,8 @@ server.listen(PORT, () => log(`web on port ${PORT}, data in ${DATA}`));
 if (!WA_OFF) {
   ownerTick(); setInterval(ownerTick, 5000);
   setInterval(() => { if (isOwner && state.status === 'connected') replies.tick().catch((e) => log('replies:', e.message)); }, 1500);
+} else {
+  // test mode: the pipeline runs on test messages from the page; replies are only shown there
+  let busy = false;
+  setInterval(() => { if (busy) return; busy = true; replies.tick().catch((e) => log('replies:', e.message)).finally(() => { busy = false; }); }, 1500);
 }

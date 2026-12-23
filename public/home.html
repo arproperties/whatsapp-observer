@@ -141,7 +141,7 @@
   .nd em:empty { display: none; }
   .nd .tx { display: flex; flex-direction: column; align-items: center; margin-top: 12px; width: 140px; }
   .nd b { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-  .nd small { font-size: 11px; color: var(--mute); line-height: 1.3; margin-top: 2px; max-width: 128px; }
+  .nd small { font-size: 11px; color: var(--mute); line-height: 1.3; margin-top: 2px; max-width: 128px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .nd.done .box { border-color: rgba(74,222,128,.75); color: #bbf7d0; box-shadow: 0 0 0 5px rgba(74,222,128,.07), 0 16px 34px -14px rgba(74,222,128,.55); }
   .nd.done .badge { display: grid; background: var(--ok); } .nd.done .pl, .nd.done .pr { border-color: rgba(74,222,128,.8); }
   .nd.now .box { color: #fff; border-color: transparent; scale: 1.12; background: linear-gradient(160deg, #3f1f52, #1b1036); box-shadow: 0 0 0 6px rgba(244,114,182,.12), 0 0 46px rgba(244,114,182,.55); }
@@ -273,6 +273,34 @@
   #agentlist { display: flex; flex-direction: column; gap: 10px; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+
+  /* ---------- Send to: other apps that receive the data ---------- */
+  #destsheet { width: min(820px, 100%); background: linear-gradient(180deg, #1d1636, #0e0b1d 40%); }
+  .dlist { display: flex; flex-direction: column; gap: 6px; }
+  .drow { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 1px 12px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); }
+  .drow:hover { border-color: rgba(167,139,250,.5); background: rgba(167,139,250,.08); }
+  .drow .av { grid-row: span 2; } .drow b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .drow small { grid-column: 2; color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drow .st { grid-row: 1 / span 2; grid-column: 3; }
+  .grid2 { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+  .grid2 > label { font-size: 13px; color: #ddd6fe; font-weight: 600; }
+  @media (max-width: 600px) { .grid2 { grid-template-columns: 1fr; } }
+  .code { font: 12.5px/1.5 var(--mono); }
+  .fieldchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fieldchips button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--stroke-2); background: var(--glass); color: #c9c5e8; font: 12px var(--mono); }
+  .fieldchips button:hover { border-color: var(--p1); color: #fff; }
+  .lk { display: grid; grid-template-columns: 130px minmax(0, 1fr) 36px; gap: 8px; } .lk .lkf { grid-column: 1 / 3; }
+  .lk .x { width: 36px; height: 42px; }
+  .glinks { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 140px; overflow-y: auto; padding: 6px 2px; }
+  .dl { border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); padding: 10px 13px; }
+  .dl summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; list-style: none; cursor: pointer; color: var(--txt); font-size: 13.5px; }
+  .dl summary::-webkit-details-marker { display: none; }
+  .dl summary b { flex: 1; min-width: 50%; font-weight: 600; overflow-wrap: anywhere; }
+  .dl pre { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.35); font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+  .tag { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: var(--glass); color: #c9c5e8; }
+  .tag.sent { background: rgba(74,222,128,.14); color: #86efac; } .tag.failed { background: rgba(251,113,133,.14); color: #fda4af; }
+  .tag.retry, .tag.queued, .tag.sending { background: rgba(244,114,182,.14); color: #f9a8d4; } .tag.skipped { background: rgba(154,149,189,.14); color: #c9c5e8; }
+  .tag.on { background: rgba(56,189,248,.14); color: #7dd3fc; }
+
   @keyframes flow { to { stroke-dashoffset: -32; } }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
@@ -294,6 +322,8 @@
   <span class="pill mono" id="usage" title="AI checks used today, all groups together">AI checks –</span>
   <button class="btn" id="opengroups" type="button">Groups</button>
   <button class="btn" id="openagents" type="button">AI agents</button>
+  <button class="btn" id="opendest" type="button">Send to apps</button>
+  <button class="btn primary" id="opentest" type="button" hidden>Test message</button>
   <button class="btn" id="openlink" type="button">WhatsApp link</button>
   <a class="signout" href="/logout">Sign out</a>
 </header>
@@ -429,6 +459,84 @@
   </div>
 </aside>
 
+<aside class="sheet" id="destsheet" aria-labelledby="desttitle" aria-hidden="true">
+  <div class="sheethead"><h2 id="desttitle">Send to apps</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="sheetbody">
+    <div id="destlistbox" style="display:flex;flex-direction:column;gap:14px">
+      <p class="muted" style="margin:0">Each app gets what the AI reads from your groups, filled in its own structure, automatically. Give its endpoint and a sample of the JSON it accepts; the AI does the rest. Nothing is ever sent twice.</p>
+      <div class="line"><button class="btn small primary" id="destnew" type="button">+ New destination</button><span class="muted" id="destmsg" role="status"></span></div>
+      <div class="dlist" id="destlist"></div>
+      <span class="label" style="margin-top:8px">What was sent</span>
+      <div class="dlist" id="destlog"></div>
+    </div>
+    <form id="destform" style="display:none;flex-direction:column;gap:14px" autocomplete="off">
+      <div class="line"><button class="btn small" id="destback" type="button">← All destinations</button><span class="muted" id="destformtitle" style="flex:1"></span>
+        <label class="switch"><input type="checkbox" id="don" role="switch"> <span id="donlabel">Off</span></label></div>
+      <section class="panel">
+        <div class="grid2">
+          <label for="dname">Name</label><input class="field" id="dname" maxlength="60" placeholder="Any app or service, e.g. Ledgerly expenses" required>
+          <label for="durl">Endpoint</label><div class="line" style="flex-wrap:nowrap"><select id="dmethod"><option>POST</option><option>PUT</option><option>PATCH</option></select><input class="field code" id="durl" placeholder="https://your-app.com/api/…" required></div>
+          <label for="dauth">Key</label><div class="line" style="flex-wrap:nowrap"><select id="dauth"><option value="bearer">Authorization: Bearer</option><option value="header">Own header</option><option value="none">No key</option></select>
+            <input class="field code" id="dheader" placeholder="X-Api-Key" style="width:140px" hidden><input class="field code" id="dsecret" type="password" placeholder="Paste the key"></div>
+        </div>
+        <span class="muted" id="dsecrethint"></span>
+      </section>
+      <section class="panel">
+        <label class="h">Which groups feed it</label>
+        <div class="glinks" id="dgroups"></div>
+      </section>
+      <section class="panel">
+        <label class="h" for="dsample">Sample JSON <span class="muted">· one example of what the endpoint accepts</span></label>
+        <textarea class="code" id="dsample" rows="10" spellcheck="false" placeholder='{ "date": "2026-12-23", "party": "ADNOC", "amount": 125.5, "narration": "Fuel top-up" }'></textarea>
+        <span class="muted">The AI fills exactly this structure for every transaction. The values are only examples. What the AI knows about each transaction:</span>
+        <div class="fieldchips" id="dfields"></div>
+        <label class="h" for="dinstr">Instructions for the AI</label>
+        <textarea id="dinstr" rows="5" maxlength="4000" placeholder="For example: Only paid expenses. Type is PV. Pick the expense account from the accounts lookup. If unsure, set not_confirmed to true and say why in confirm_note."></textarea>
+        <label class="h">Lookups <span class="muted">· lists the AI may pick ids from, read with the same key</span></label>
+        <div id="dlookups" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div><button class="btn small" id="daddlookup" type="button">+ Add a lookup</button></div>
+      </section>
+      <section class="panel">
+        <label class="h">Files (bank slips, invoices)</label>
+        <label class="check"><input type="radio" name="dfiles" value="none"> Don't send files</label>
+        <label class="check"><input type="radio" name="dfiles" value="multipart"> With the data, in one request (multipart form)</label>
+        <label class="check"><input type="radio" name="dfiles" value="after"> After the record is made, to its own address</label>
+        <div class="grid2" id="dafter">
+          <label for="dfilesurl">Files address</label><input class="field code" id="dfilesurl" placeholder="https://your-app.com/api/records/{{id}}/files">
+          <label for="dfilesfield">Field name</label><input class="field code" id="dfilesfield" placeholder="files" style="width:160px">
+        </div>
+        <details><summary>More</summary>
+          <div class="grid2" style="margin-top:10px">
+            <label for="didpath">Id in the answer</label><input class="field code" id="didpath" placeholder="id">
+            <label for="dupdate">Update address</label><input class="field code" id="dupdate" placeholder="optional: https://…/{{id}} (PUT when details change)">
+          </div>
+        </details>
+      </section>
+      <div class="line">
+        <button class="btn primary" id="dsave">Save</button>
+        <button class="btn small" id="dcheck" type="button">Check connection</button>
+        <button class="btn small" id="dpreview" type="button">✦ Preview with the latest transaction</button>
+        <button class="btn small danger" id="ddelete" type="button">Delete</button>
+        <span class="muted" id="dstatus" role="status"></span>
+      </div>
+      <div class="dl" id="dresult" hidden><pre id="dresulttx"></pre></div>
+    </form>
+  </div>
+</aside>
+
+<div class="dialog" id="testdlg" role="dialog" aria-modal="true" aria-labelledby="testtitle">
+  <form class="dbox" id="testform">
+    <button class="x" id="closetest" type="button" aria-label="Close">×</button>
+    <h2 id="testtitle">Test <em>message</em></h2>
+    <p class="muted" style="margin:0">WhatsApp is off. This message goes through the real pipeline as if someone sent it in the group. Nothing reaches WhatsApp: any reply is only shown here.</p>
+    <label class="h" for="tgroup">Group</label><select id="tgroup" style="width:100%"></select>
+    <label class="h" for="tname">From</label><input class="field" id="tname" maxlength="60" value="Test sender">
+    <label class="h" for="ttext">Message</label><textarea id="ttext" rows="4" maxlength="4000" placeholder="e.g. Paid ADNOC fuel top-up 500 AED from main bank, slip attached"></textarea>
+    <label class="h" for="tfile">Photo or PDF <span class="muted">(optional)</span></label><input class="field" id="tfile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
+    <div class="line"><button class="btn primary" id="tsend">Send into the pipeline</button><span class="muted" id="tstatus" role="status"></span></div>
+  </form>
+</div>
+
 <div class="dialog" id="link" role="dialog" aria-modal="true" aria-labelledby="linktitle">
   <div class="dbox">
     <button class="x" id="closelink" type="button" aria-label="Close">×</button>
@@ -535,7 +643,7 @@ const openDialog = (id) => { $(id).classList.add('open'); window.fx?.openDialog(
 const closeDialog = (id) => $(id).classList.remove('open');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if ($('link').classList.contains('open') || $('agents').classList.contains('open')) { closeDialog('link'); closeDialog('agents'); return; }
+  if (['link', 'agents', 'testdlg'].some((d) => $(d).classList.contains('open'))) { closeDialog('link'); closeDialog('agents'); closeDialog('testdlg'); return; }
   closeSheets();
 });
 
@@ -681,7 +789,7 @@ $('q').oninput = () => drawRows(null);
 
 // ---------------- journeys: the live map, the timeline and the "why" panel ----------------
 let journeys = [], selId = null, follow = true, quietGroup = null; // quietGroup: chosen on the left, but with no journey yet
-const STEP = ['filter', 'wait', 'relevant', 'reply'];
+const STEP = ['filter', 'wait', 'relevant', 'reply', 'deliver'];
 const OUT = { pending: 'Happening now', replied: 'Replied', noreply: 'AI chose not to reply', unrelated: 'Not for the agent', skipped: 'Skipped for free', recorded: 'Transaction saved',
   logged: 'Saved only, AI off', person: 'Written by a person', 'stood-down': 'A person answered first', limit: 'Paused by a limit', error: 'Problem' };
 
@@ -784,17 +892,20 @@ const ICON = {
   check: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
   write: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+  out: '<rect x="3" y="4" width="8" height="16" rx="2"/><path d="M14 12h7"/><path d="m18 8 4 4-4 4"/>',
 };
 const svgIcon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 const NODES = [
   ['Received', 'msg', (j) => ({ s: 'done', at: j.at, note: `From ${j.name || 'someone'}` }), 'A message arrives'],
   ['Saved', 'db', (j) => ({ s: 'done', at: j.at, note: "Kept in today's CSV" }), 'Every message is kept'],
   ['Small-talk filter', 'filter', (j) => j.steps.filter, '"ok boss" stops here, free'],
-  ['Pause', 'wait', (j) => j.steps.wait, '8 quiet seconds'],
+  ['Pause', 'wait', (j) => j.steps.wait, 'Waits for a quiet moment'],
   ['Quick check', 'check', (j) => j.steps.relevant, 'Is it for the agent?'],
   ['Writing', 'write', (j) => j.steps.reply && (j.steps.reply.s === 'done' ? { ...j.steps.reply, note: 'Reply written' } : j.steps.reply), 'Reads the chat, writes'],
   ['Sent', 'send', (j) => (j.outcome === 'replied' ? { s: 'done', at: j.repliedAt || j.steps.reply?.at, note: 'In the WhatsApp group' } : null), 'Lands in the group'],
+  ['Send to', 'out', (j) => j.steps.deliver, 'Other apps · click to set up'],
 ];
+const SENT_NODE = 6, OUT_NODE = 7;
 const BADGE = { done: '✓', skip: '–', fail: '!', person: '•' };
 
 // Lay the nodes out on the canvas: a gentle zigzag left to right, or top to bottom on a narrow screen.
@@ -802,10 +913,10 @@ let lay = null;
 function layoutFlow() {
   const c = $('canvas'), W = c.clientWidth;
   if (!W) return;
-  const v = W < 620, s = v ? 50 : W < 900 ? 58 : 68, ZIG = [0, -24, 0, 24, 0, -24, 0];
-  const pts = NODES.map((_, i) => (v ? { x: 40, y: 40 + i * 86 } : { x: 40 + s / 2 + i * (W - 80 - s) / 6, y: 142 + ZIG[i] }));
+  const v = W < 620, s = v ? 50 : W < 900 ? 58 : 68, ZIG = [0, -24, 0, 24, 0, -24, 0, 24], last = NODES.length - 1;
+  const pts = NODES.map((_, i) => (v ? { x: 40, y: 40 + i * 86 } : { x: 40 + s / 2 + i * (W - 80 - s) / last, y: 142 + ZIG[i] }));
   c.classList.toggle('v', v);
-  c.style.height = (v ? 40 + 6 * 86 + 50 : 284) + 'px';
+  c.style.height = (v ? 40 + last * 86 + 50 : 284) + 'px';
   lay = { v, W, s, pts };
   $('nodes').replaceChildren(...NODES.map(([, ic], i) => {
     const n = el('div', { className: 'nd wait' });
@@ -819,6 +930,14 @@ function layoutFlow() {
       box.setAttribute('role', 'button'); box.setAttribute('aria-label', 'Change the pause for this group');
       box.onclick = () => openPause(box);
       box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPause(box); } };
+    }
+    if (i === OUT_NODE) {
+      const box = n.querySelector('.box');
+      box.append(el('span', { className: 'cog', textContent: '✎', ariaHidden: 'true' }));
+      Object.assign(box, { tabIndex: 0, title: 'Set up the apps that receive the data' });
+      box.setAttribute('role', 'button'); box.setAttribute('aria-label', 'Set up the apps that receive the data');
+      box.onclick = () => openDest();
+      box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDest(); } };
     }
     return n;
   }));
@@ -845,7 +964,7 @@ function paintFlow() {
     const x = st[i], person = x && x.s === 'skip' && ['person', 'stood-down'].includes(j.outcome);
     const cls = x ? (person ? 'person' : x.s) : ended ? 'off' : 'wait';
     const n = nds[i];
-    n.className = 'nd ' + cls + (i === PAUSE_NODE ? ' edit' : '');
+    n.className = 'nd ' + cls + (i === PAUSE_NODE || i === OUT_NODE ? ' edit' : '');
     n.querySelector('b').textContent = title;
     let note = x && x.note ? x.note : idle;
     let time = x && j && x.at ? (i < 2 ? clock(j.at, false) : x.at - j.at >= 100 ? '+' + ((x.at - j.at) / 1000).toFixed(1) + ' s' : '') : '';
@@ -856,7 +975,7 @@ function paintFlow() {
       else if (!x) note = pauseText();
       ensurePause(j ? j.group : quietGroup);
     }
-    n.querySelector('small').textContent = note;
+    n.querySelector('small').textContent = note; n.querySelector('small').title = note;
     n.querySelector('em').textContent = time;
     n.querySelector('.badge').textContent = BADGE[cls] || '';
     if (i) {
@@ -876,7 +995,7 @@ function paintFlow() {
   const sent = j && j.outcome === 'replied' && j.reply;
   if (sent && $('outtx').textContent !== j.reply) window.fx?.reveal($('outbub'));
   $('outbub').hidden = !sent;
-  if (sent) { $('outtx').textContent = j.reply; Object.assign($('outbub').style, { right: lay.W - pts[6].x - s / 2 + 'px', top: pts[6].y - s / 2 - 18 + 'px' }); }
+  if (sent) { $('outtx').textContent = j.reply; Object.assign($('outbub').style, { right: lay.W - pts[SENT_NODE].x - s / 2 + 'px', top: pts[SENT_NODE].y - s / 2 - 18 + 'px' }); }
   else $('outtx').textContent = '';
   $('packettx').textContent = j ? textOf(j) : '';
   ride(liveWire);
@@ -885,10 +1004,10 @@ function paintFlow() {
 const PAUSE_NODE = 3, QUIET_OPTS = [5, 8, 15, 30], HEAD_OPTS = [0, 60, 120, 180, 300];
 let pauseCfg = { group: null }, popCfg = null, pauseLoading = null; // popCfg: the group the open box is for
 const dur = (sec) => (!sec ? 'Off' : sec >= 60 ? `${sec / 60} min` : `${sec} s`);
-const pauseText = () => (pauseCfg.group ? `${pauseCfg.quiet} s quiet${pauseCfg.headStart ? ` · ${dur(pauseCfg.headStart)} for a person` : ''}` : 'Waits for a quiet moment');
+const pauseText = () => (!pauseCfg.group ? 'Waits for a quiet moment' : pauseCfg.books ? '45 s quiet · transactions' : `${pauseCfg.quiet} s quiet${pauseCfg.headStart ? ` · ${dur(pauseCfg.headStart)} for a person` : ''}`);
 async function readPause(group) {
   const c = await (await get('/api/group?group=' + enc(group))).json();
-  return { group, quiet: c.quiet ?? 8, headStart: c.headStart ?? 0 };
+  return { group, quiet: c.quiet ?? 8, headStart: c.headStart ?? 0, books: !!c.books };
 }
 function ensurePause(group) {
   if (!group || pauseCfg.group === group || pauseLoading === group) return;
@@ -929,7 +1048,7 @@ async function savePause(change) {
   if (!c) return;
   try {
     const saved = await post('/api/group', { group: c.group, ...change });
-    const now = { group: c.group, quiet: saved.quiet, headStart: saved.headStart };
+    const now = { group: c.group, quiet: saved.quiet, headStart: saved.headStart, books: !!saved.books };
     if (pauseCfg.group === c.group) { pauseCfg = now; paintFlow(); }
     if (popCfg !== c) return;
     popCfg = now; drawPause();
@@ -1001,7 +1120,8 @@ function why(j) {
     case 'pending':
       if (s.reply) return ['Why the AI is answering', `The quick check found this is for ${a}. ${a} is reading the recent chat and writing a reply now. Its reason shows here when it's done.`, chips];
       if (s.relevant) return ['Checking', `A small, fast model (Claude Haiku) is checking whether this message is for ${a}. Most messages stop here, which keeps the cost down.`, chips];
-      return ['Waiting for a pause', 'The AI waits for 8 quiet seconds, so several messages in a row are read together, and nobody gets interrupted mid-thought.', chips];
+      if (pauseCfg.group === j.group && pauseCfg.books) return ['Waiting for a pause', 'This group checks transactions, so the AI waits for 45 quiet seconds (4 minutes at most): an invoice, its bank slip and "paid" often arrive minutes apart, and are read together as one transaction.', chips];
+      return ['Waiting for a pause', `The AI waits for ${pauseCfg.group === j.group ? pauseCfg.quiet : 8} quiet seconds, so several messages in a row are read together, and nobody gets interrupted mid-thought.`, chips];
     case 'replied': return ['Why the AI answered', j.reason || `${a} decided this needed an answer.`, chips];
     case 'noreply': return ['Why the AI stayed quiet', j.reason || `${a} read the chat and decided no reply was needed.`, chips];
     case 'recorded': return ['Saved to the transactions list', (j.note || 'Saved') + '. Open the group and its Transactions tab to see it.', chips];
@@ -1260,6 +1380,140 @@ $('replyform').onsubmit = async (e) => {
 layoutFlow();
 poll(); loadAgents().catch(() => {}).then(loadJourneys);
 // the page arrives: header, rail and panels rise in, and the small labels decode
+
+// ---------------- Send to: other apps that receive the transactions ----------------
+const TX_FIELDS = ['kind', 'status', 'amount', 'currency', 'date', 'party', 'purpose', 'company', 'account', 'project', 'invoice_no', 'invoice', 'proof', 'note'];
+const DSTATUS = { sent: 'Sent', failed: 'Failed', retry: 'Will retry', queued: 'Waiting', sending: 'Sending', skipped: 'Not for this app' };
+let dest = { list: [], log: [], groups: [], test: false }, dcur = null;
+async function loadDest() {
+  dest = await (await get('/api/destinations')).json();
+  $('opentest').hidden = !dest.test;
+  drawDest();
+}
+function openDest() { closePause(); openSheet('destsheet'); showDestList(); loadDest().catch(() => say('destmsg', 'Could not load', true)); }
+$('opendest').onclick = openDest;
+function showDestList() { $('destlistbox').style.display = 'flex'; $('destform').style.display = 'none'; dcur = null; }
+function drawDest() {
+  const names = new Map(dest.groups.map((g) => [g.jid, g.group]));
+  $('destlist').replaceChildren(...(dest.list.length ? dest.list.map((d) => {
+    const b = el('button', { type: 'button', className: 'drow' });
+    b.append(avatar(d.name), el('b', { textContent: d.name }), el('small', { textContent: `${d.method} ${d.url} · ${d.groups.map((j) => names.get(j) || j).join(', ') || 'no group yet'}` }),
+      el('span', { className: 'tag st ' + (d.on ? 'on' : ''), textContent: d.on ? 'On' : 'Off' }));
+    b.onclick = () => editDest(d);
+    return b;
+  }) : [el('p', { className: 'empty', textContent: 'No destination yet. Add one: Ledgerly, saifsys, any app with an API.' })]));
+  $('destlog').replaceChildren(...(dest.log.length ? dest.log.map((x) => {
+    const box = el('details', { className: 'dl' }), sum = el('summary');
+    sum.append(el('span', { className: 'tag ' + x.status, textContent: DSTATUS[x.status] || x.status }),
+      el('b', { textContent: `${x.party || 'Transaction'}${x.purpose ? ' · ' + x.purpose : ''}` }),
+      el('span', { className: 'mono', textContent: x.amount ? `${x.amount} ${x.currency || ''}` : '' }),
+      el('span', { className: 'muted', textContent: `→ ${x.dest}${x.remoteId !== undefined && x.remoteId !== '' ? ' #' + x.remoteId : ''} · ${when(x.at)}` }));
+    box.append(sum);
+    if (x.error) box.append(el('p', { className: 'muted bad', style: 'margin:8px 0 0', textContent: x.error }));
+    if (x.reason) box.append(el('p', { className: 'muted', style: 'margin:8px 0 0', textContent: 'AI: ' + x.reason }));
+    if (x.files?.length) box.append(el('p', { className: 'muted', style: 'margin:6px 0 0', textContent: 'Files: ' + x.files.map((f) => f.replace(/^media\/\d+_/, '')).join(', ') }));
+    if (x.request) box.append(el('pre', { textContent: `${x.request.method} ${x.request.url}\n${JSON.stringify(x.request.payload, null, 2)}` }));
+    if (x.response) box.append(el('pre', { textContent: `Answer ${x.response.status}\n${x.response.body}` }));
+    if (['failed', 'skipped'].includes(x.status)) {
+      const again = el('button', { type: 'button', className: 'btn small', textContent: 'Send again', style: 'margin-top:8px' });
+      again.onclick = async () => { try { await post('/api/destinations/again', { key: x.key }); say('destmsg', 'Queued. It goes out in a moment.'); setTimeout(loadDest, 4000); } catch (e) { say('destmsg', e.message, true); } };
+      box.append(again);
+    }
+    return box;
+  }) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nothing sent yet.' })]));
+}
+function lookupRow(l = {}) {
+  const r = el('div', { className: 'lk' });
+  const n = el('input', { className: 'field', placeholder: 'accounts', value: l.name || '', maxLength: 60 }), u = el('input', { className: 'field code', placeholder: 'https://your-app.com/api/accounts', value: l.url || '' });
+  const x = el('button', { type: 'button', className: 'x', textContent: '×', title: 'Remove' }); x.onclick = () => r.remove();
+  const f = el('input', { className: 'field code lkf', placeholder: 'Keep only these fields (optional), e.g. id, code, name, type', value: l.fields || '' });
+  n.setAttribute('aria-label', 'Lookup name'); u.setAttribute('aria-label', 'Lookup address'); f.setAttribute('aria-label', 'Fields to keep');
+  r.append(n, u, x, f); return r;
+}
+$('daddlookup').onclick = () => { if ($('dlookups').children.length < 5) $('dlookups').append(lookupRow()); };
+const filesMode = () => document.querySelector('input[name=dfiles]:checked')?.value || 'none';
+const showAuth = () => { $('dheader').hidden = $('dauth').value !== 'header'; $('dsecret').hidden = $('dauth').value === 'none'; };
+const showFiles = () => { $('dafter').style.display = filesMode() === 'after' ? '' : 'none'; };
+$('dauth').onchange = showAuth;
+document.querySelectorAll('input[name=dfiles]').forEach((r) => r.onchange = showFiles);
+$('don').onchange = () => { $('donlabel').textContent = $('don').checked ? 'On · sends automatically' : 'Off'; };
+function editDest(d) {
+  dcur = d || null;
+  $('destlistbox').style.display = 'none'; $('destform').style.display = 'flex';
+  $('destformtitle').textContent = d ? 'Edit destination' : 'New destination';
+  $('dname').value = d?.name || ''; $('dmethod').value = d?.method || 'POST'; $('durl').value = d?.url || '';
+  $('dauth').value = d?.auth.type || 'bearer'; $('dheader').value = d?.auth.header || 'X-Api-Key'; $('dsecret').value = '';
+  $('dsecrethint').textContent = d?.auth.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : '';
+  $('dsample').value = d?.sample || ''; $('dinstr').value = d?.instructions || '';
+  $('dlookups').replaceChildren(...(d?.lookups || []).map(lookupRow));
+  (document.querySelector(`input[name=dfiles][value=${d?.files || 'none'}]`)).checked = true;
+  $('dfilesurl').value = d?.filesUrl || ''; $('dfilesfield').value = d?.filesField || 'files'; $('didpath').value = d?.idPath || 'id'; $('dupdate').value = d?.updateUrl || '';
+  $('don').checked = !!d?.on; $('don').onchange();
+  const on = new Set(d?.groups || []);
+  $('dgroups').replaceChildren(...dest.groups.map((g) => { const c = el('input', { type: 'checkbox', value: g.jid, checked: on.has(g.jid) }); return el('label', { className: 'check' }, [c, ' ' + g.group]); }));
+  $('dfields').replaceChildren(...TX_FIELDS.map((f) => { const b = el('button', { type: 'button', textContent: f, title: 'Mention this in the instructions' }); b.onclick = () => { const t = $('dinstr'); t.value += (t.value && !t.value.endsWith(' ') ? ' ' : '') + f; t.focus(); }; return b; }));
+  $('ddelete').hidden = !d; $('dresult').hidden = true; say('dstatus', '');
+  showAuth(); showFiles();
+  setTimeout(() => $('dname').focus(), 30);
+}
+$('destnew').onclick = () => editDest(null);
+$('destback').onclick = () => { showDestList(); loadDest(); };
+const destBody = () => ({
+  id: dcur?.id, name: $('dname').value, on: $('don').checked, method: $('dmethod').value, url: $('durl').value,
+  auth: { type: $('dauth').value, header: $('dheader').value, secret: $('dsecret').value },
+  sample: $('dsample').value, instructions: $('dinstr').value,
+  lookups: [...$('dlookups').children].map((r) => ({ name: r.children[0].value, url: r.children[1].value, fields: r.children[3].value })),
+  files: filesMode(), filesUrl: $('dfilesurl').value, filesField: $('dfilesfield').value, idPath: $('didpath').value, updateUrl: $('dupdate').value,
+  groups: [...$('dgroups').querySelectorAll('input:checked')].map((c) => c.value),
+});
+async function saveDest() { const d = await post('/api/destinations', destBody()); dcur = d; $('dsecret').value = ''; $('dsecrethint').textContent = d.auth.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : ''; $('ddelete').hidden = false; return d; }
+$('destform').onsubmit = async (e) => {
+  e.preventDefault();
+  try { await saveDest(); say('dstatus', $('don').checked ? 'Saved. New transactions from the chosen groups go out by themselves.' : 'Saved. Turn it on to start sending.'); }
+  catch (err) { say('dstatus', err.message, true); }
+};
+const showResult = (text) => { $('dresult').hidden = false; $('dresulttx').textContent = text; };
+$('dcheck').onclick = async () => {
+  try { const d = await saveDest(); say('dstatus', 'Checking…');
+    const { results } = await post('/api/destinations/check', { id: d.id });
+    say('dstatus', results.every((r) => r.ok) ? 'Connected.' : 'Something did not answer as expected.', !results.every((r) => r.ok));
+    showResult(results.map((r) => `${r.ok ? '✓' : '✗'} ${r.name}: ${r.status || 'no answer'} · ${r.text}`).join('\n'));
+  } catch (err) { say('dstatus', err.message, true); }
+};
+$('dpreview').onclick = async () => {
+  try { const d = await saveDest(); say('dstatus', 'The AI is filling it in (nothing is sent)…');
+    const r = await post('/api/destinations/preview', { id: d.id });
+    say('dstatus', r.send ? 'This is what would be sent.' : 'The AI would not send this one.');
+    showResult(`Transaction: ${r.tx.party || ''} · ${r.tx.amount || ''} ${r.tx.currency || ''} · ${r.tx.purpose || ''}\nAI: ${r.reason}\n\n${JSON.stringify(r.payload, null, 2)}`);
+  } catch (err) { say('dstatus', err.message, true); }
+};
+$('ddelete').onclick = async () => {
+  if (!dcur || !confirm(`Delete "${dcur.name}"? What was already sent stays in that app.`)) return;
+  try { await post('/api/destinations/delete', { id: dcur.id }); showDestList(); loadDest(); } catch (err) { say('dstatus', err.message, true); }
+};
+setInterval(() => { if ($('destsheet').classList.contains('open') && !dcur && $('destform').style.display === 'none') loadDest().catch(() => {}); }, 5000);
+
+// ---------------- test messages (only while WhatsApp is off) ----------------
+$('opentest').onclick = () => {
+  const sel = $('tgroup'), want = selected()?.group || quietGroup || sel.value;
+  sel.replaceChildren(...dest.groups.map((g) => el('option', { value: g.group, textContent: g.group })));
+  if (want && dest.groups.some((g) => g.group === want)) sel.value = want;
+  say('tstatus', ''); openDialog('testdlg');
+};
+$('closetest').onclick = () => closeDialog('testdlg');
+$('testform').onsubmit = async (e) => {
+  e.preventDefault();
+  const f = $('tfile').files[0];
+  try {
+    say('tstatus', 'Sending…');
+    const file = f ? { name: f.name, data: await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); }) } : null;
+    await post('/api/test-message', { group: $('tgroup').value, name: $('tname').value, text: $('ttext').value, file });
+    $('ttext').value = ''; $('tfile').value = '';
+    closeDialog('testdlg'); follow = true; loadJourneys();
+  } catch (err) { say('tstatus', err.message, true); }
+};
+loadDest().catch(() => {});
+
 window.fx?.revealAll([document.querySelector('header'), document.querySelector('.rail'), document.querySelector('.stagehead'), document.querySelector('.focus'), document.querySelector('.flow')].filter(Boolean), 90);
 // AI on/off can change in another tab: refresh the agents now and then
 setInterval(() => { if (!document.hidden) loadAgents().catch(() => {}); }, 30000);
