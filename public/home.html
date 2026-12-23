@@ -371,6 +371,12 @@
         <button class="btn small" id="editagent" type="button">Edit agent</button>
       </div>
       <label class="check"><input type="checkbox" id="aiown"> Also answer messages from the linked phone</label>
+      <div class="line">
+        <label class="check"><input type="checkbox" id="airemind"> Daily reminder at</label>
+        <label class="vh" for="airemindat">Time of the daily reminder</label>
+        <input class="field" type="time" id="airemindat" required style="width:auto;min-height:36px;padding:4px 10px;color-scheme:dark">
+        <span class="muted" id="remindhint"></span>
+      </div>
       <span class="muted" id="aistatus" role="status"></span>
       <div id="rulesbox">
         <label class="h" for="airules">Rules for this group</label>
@@ -1100,7 +1106,7 @@ async function loadAi() {
   const r = await get('/api/group?group=' + enc(name)), j = await r.json();
   if (!cur || cur.group !== name) return;
   $('aipanel').style.display = '';
-  $('aion').disabled = $('aiown').disabled = !r.ok;
+  $('aion').disabled = $('aiown').disabled = $('airemind').disabled = $('airemindat').disabled = !r.ok;
   $('rulesbox').style.display = r.ok ? '' : 'none';
   $('replyoff').style.display = r.ok ? 'none' : '';
   if (!r.ok) { $('aiagentname').textContent = '—'; $('aion').checked = false; $('aionlabel').textContent = 'AI replies off'; say('aistatus', j.error, true); return; }
@@ -1113,7 +1119,10 @@ function drawAi() {
   const mine = agents.find((a) => a.id === ai.agentId);
   $('aiagentname').textContent = mine ? mine.name : 'being set up…';
   $('editagent').disabled = !mine;
-  $('aiown').checked = ai.own; $('ailearn').checked = ai.learn; $('aion').checked = ai.on; $('aionlabel').textContent = ai.on ? 'AI replies on' : 'AI replies off';
+  $('aiown').checked = ai.own; $('ailearn').checked = ai.learn; $('aion').checked = ai.on; $('airemind').checked = !!ai.remind;
+  if (document.activeElement !== $('airemindat')) $('airemindat').value = ai.remindAt || '08:30';
+  $('remindhint').textContent = ai.remind && !ai.on ? 'Works only while AI replies are on.' : 'One message about what is still open. Nothing open, nothing sent.';
+  $('aionlabel').textContent = ai.on ? 'AI replies on' : 'AI replies off';
   say('aistatus', statusText(ai.status));
 }
 async function loadStatus() {
@@ -1123,7 +1132,7 @@ async function loadStatus() {
   const j = await r.json();
   if (ai && cur.group === name && j.status && j.status.at !== (ai.status || {}).at) { ai.status = j.status; say('aistatus', statusText(ai.status)); }
   // switched in another tab or by someone else: show it here too
-  if (ai && cur.group === name && at === saves && ['on', 'own', 'learn'].some((k) => j[k] !== ai[k])) { Object.assign(ai, { on: j.on, own: j.own, learn: j.learn }); drawAi(); }
+  if (ai && cur.group === name && at === saves && ['on', 'own', 'learn', 'remind', 'remindAt'].some((k) => j[k] !== ai[k])) { Object.assign(ai, { on: j.on, own: j.own, learn: j.learn, remind: j.remind, remindAt: j.remindAt }); drawAi(); }
   // rules updated by "keep learning": show them, unless the manager is editing the box
   if (ai && cur.group === name && j.learnedAt !== ai.learnedAt) {
     if ($('airules').value === ai.rules) $('airules').value = j.rules;
@@ -1142,6 +1151,8 @@ async function saveAi(change, done) {
   } catch (e) { if (cur.group === name) { drawAi(); say('aistatus', e.message, true); } }
 }
 $('aion').onchange = () => saveAi({ on: $('aion').checked });
+$('airemind').onchange = () => saveAi({ remind: $('airemind').checked, remindAt: $('airemindat').value || '08:30' });
+$('airemindat').onblur = () => { const v = $('airemindat').value; if (ai && v && v !== ai.remindAt) saveAi({ remindAt: v }); };
 $('aiown').onchange = () => saveAi({ own: $('aiown').checked });
 $('editagent').onclick = () => { if (!agents.some((x) => x.id === ai.agentId)) return; const id = ai.agentId; openDialog('agents'); loadAgents().then(() => editAgent(agents.find((x) => x.id === id) || null)); };
 $('saverules').onclick = async () => { await saveAi({ rules: $('airules').value }, 'Rules saved'); say('learnstatus', learnedText()); };

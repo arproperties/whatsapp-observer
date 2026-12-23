@@ -269,19 +269,19 @@ function chatContext(jid, ids) {
   }
   return { group, context: all.filter((m) => !want.has(m.id)).slice(-30), fresh, images };
 }
-// The last week of a group's chat, for learning its rules: text only.
-function chatHistory(jid) {
+// The last days of a group's chat: a week of text for learning its rules, 3 days with media for the daily reminder.
+function chatHistory(jid, days = 7, media = false) {
   const group = groupFolder(jid, groupNames.get(jid)), dir = path.join(GROUPS, group), rows = [];
-  for (let i = 6; i >= 0; i--) {
+  for (let i = days - 1; i >= 0; i--) {
     const file = path.join(dir, `${localDay(new Date(Date.now() - i * 864e5))}.csv`);
     if (fs.existsSync(file)) rows.push(...parseCsv(fs.readFileSync(file, 'utf8')).slice(1).filter((r) => (r[9] || '').includes(`_${jid}_`)));
   }
   const messages = rows.map((r) => ({ time: r[0], name: r[1], fromMe: r[3] === 'true', type: r[4], body: (r[5] || '').slice(0, 1500) }))
-    .filter((m) => m.body.trim()).sort((a, b) => a.time.localeCompare(b.time)).slice(-3000); // small talk is dropped in replies.js, then the newest 400 are read
+    .filter((m) => media || m.body.trim()).sort((a, b) => a.time.localeCompare(b.time)).slice(-3000); // small talk is dropped in replies.js, then the newest 400 are read
   return { group, messages };
 }
 const replies = createReplies({
-  data: DATA, log, context: chatContext, history: chatHistory,
+  data: DATA, log, context: chatContext, history: (jid) => chatHistory(jid), recentChat: (jid) => chatHistory(jid, 3, true), tz: TZ,
   active: () => isOwner && state.status === 'connected',
   dailyLimit: () => Number(liveSetting('AI_DAILY_LIMIT')) || 300,
   ai: () => { const key = liveSetting('CLAUDE_API_KEY'); return key ? claude({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6' }) : null; },

@@ -7,7 +7,7 @@ import http from 'node:http';
 import { createReplies, claude, worthChecking, signed } from '../replies.js';
 
 const J = '120363000000000001@g.us';
-function setup({ related = true, reply = { reply: true, message: 'Hello', reason: 'asked' }, during, active = () => true, sendFails, limit = 300, learned = 'Answer questions about the site.', chat = [{ time: 't', name: 'A', type: 'chat', body: 'site question' }] } = {}) {
+function setup({ related = true, reply = { reply: true, message: 'Hello', reason: 'asked' }, during, active = () => true, sendFails, limit = 300, learned = 'Answer questions about the site.', remind = { open: true, message: 'Still open: 1. MEP update', reason: 'x' }, chat = [{ time: 't', name: 'A', type: 'chat', body: 'site question' }] } = {}) {
   const sent = [], calls = { related: 0, reply: 0, learn: 0 }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
   const r = createReplies({
     data, active, dailyLimit: () => limit,
@@ -15,7 +15,8 @@ function setup({ related = true, reply = { reply: true, message: 'Hello', reason
     context: (jid, ids) => ({ group: 'Dev', context: [], fresh: ids.map((id) => ({ id, time: '', name: 'A', type: 'chat', body: 'q' })), images: [] }),
     history: () => ({ group: 'Dev', messages: chat }),
     ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; during?.(r); return reply; },
-      learn: async (input) => { calls.learn++; calls.learnInput = input; return { rules: learned }; } }),
+      learn: async (input) => { calls.learn++; calls.learnInput = input; return { rules: learned }; },
+      remind: async (input) => { calls.remind = (calls.remind || 0) + 1; calls.remindInput = input; if (remind instanceof Error) throw remind; return remind; } }),
   });
   const agent = r.saveAgent({ name: 'Dev', persona: 'Helps developers' });
   r.saveGroup(J, { agentId: agent.id, rules: '', on: true, own: false });
@@ -311,4 +312,44 @@ test('the quiet time can be changed, and saving other settings keeps both', asyn
   assert.deepEqual([r.settings(J).quiet, r.settings(J).headStart], [60, 0]);
   r.saveGroup(J, { agentId: agent.id, on: true, headStart: 9999 });
   assert.equal(r.settings(J).headStart, 300);
+});
+
+// ---- the daily reminder ----
+const at = (hhmm, day = 1) => new Date(new Date(Date.now() + day * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Dubai' }) + `T${hhmm}:00+04:00`).getTime();
+test('the daily reminder is off by default, then goes out once a day at its time', async () => {
+  const { r, sent, calls } = setup();
+  await r.tick(at('08:31')); assert.equal(sent.length, 0);
+  r.saveGroup(J, { remind: true, remindAt: '08:30' });
+  await r.tick(at('08:29')); assert.equal(sent.length, 0);
+  await r.tick(at('08:30')); await r.tick(at('08:31')); await r.tick(at('08:45'));
+  assert.deepEqual(sent, [[J, 'Still open: 1. MEP update']]);
+  assert.equal(calls.remind, 1);
+  await r.tick(at('08:30', 2)); assert.equal(sent.length, 2);
+});
+test('no reminder when nothing is open, when AI is off, or more than an hour late', async () => {
+  const a = setup({ remind: { open: false, message: '', reason: 'all done' } }); a.r.saveGroup(J, { remind: true });
+  await a.r.tick(at('08:30')); await a.r.tick(at('08:50')); assert.equal(a.sent.length, 0); assert.equal(a.calls.remind, 1);
+  assert.match(a.r.status(J).text, /nothing open/);
+  const b = setup(); b.r.saveGroup(J, { remind: true, on: false }); await b.r.tick(at('08:30')); assert.equal(b.calls.remind, undefined);
+  const c = setup(); c.r.saveGroup(J, { remind: true }); await c.r.tick(at('09:31')); assert.equal(c.calls.remind, undefined);
+});
+test('a failed reminder is tried again after 10 minutes, not every second', async () => {
+  const { r, sent, calls } = setup({ remind: new Error('down') }); r.saveGroup(J, { remind: true });
+  await r.tick(at('08:30')); await r.tick(at('08:35')); assert.equal(calls.remind, 1);
+  await r.tick(at('08:41')); assert.equal(calls.remind, 2); assert.equal(sent.length, 0);
+  assert.match(r.status(J).text, /not sent/);
+});
+test('switching the reminder on after its time starts tomorrow; a wrong time is refused', async () => {
+  const { r, sent } = setup();
+  r.saveGroup(J, { remind: true, remindAt: '00:00' }); // already passed today
+  await r.tick(Date.now()); assert.equal(sent.length, 0);
+  await r.tick(at('00:05')); assert.equal(sent.length, 1);
+  assert.throws(() => r.saveGroup(J, { remindAt: '25:00' }), /time/);
+  assert.equal(r.settings(J).remindAt, '00:00');
+});
+test('the reminder coming back does not cancel a question that is waiting', async () => {
+  const { r, sent } = setup(); r.saveGroup(J, { remind: true });
+  await r.tick(at('08:30')); assert.equal(sent.length, 1);
+  r.onMessage(J, msg()); r.onMessage(J, msg({ fromMe: true, body: sent[0][1] }));
+  await r.tick(later()); assert.equal(sent.length, 2);
 });
