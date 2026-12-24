@@ -110,7 +110,9 @@ Transactions read from a group can go to other apps automatically, with no appro
 
 For each new or changed transaction the AI fills exactly the sample's structure, reading the transaction, its messages and its files (invoice, bank slip), or decides it does not belong in that app and says why. Then plain code sends it:
 
+- a new record waits 5 minutes after the transaction's last message before it is sent, so the bank slip or "paid by" message that follows a photo is read first (it matters when two apps share a group, such as one Ledgerly company each);
 - once per destination and transaction (`deliveries.json`), with an `Idempotency-Key` header; new files on a sent transaction are added to the same record;
+- when later details say a sent record is not for that app after all, it is deleted there (DELETE on the update address), but only when it is still exactly as it was sent; one a person changed or posted stays, and the log says to check it;
 - changed details go to the same record too, when an **update address** is set (PUT, such as `https://app/api/drafts/{{id}}`). The app reads the record there first (GET, same address): one that a person changed, or that is gone (posted or deleted), is left alone and the log says so;
 - a skipped one is looked at again when its details change (an unpaid bill that gets paid);
 - an app that is down (can't be reached, or answers 503, 408 or 429) is tried again after 1, 5, 30 and 120 minutes; a refused record (other 4xx) is not, and the log shows the app's answer;

@@ -299,6 +299,7 @@
   .tag { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: var(--glass); color: #c9c5e8; }
   .tag.sent { background: rgba(74,222,128,.14); color: #86efac; } .tag.failed { background: rgba(251,113,133,.14); color: #fda4af; }
   .tag.retry, .tag.queued, .tag.sending { background: rgba(244,114,182,.14); color: #f9a8d4; } .tag.skipped { background: rgba(154,149,189,.14); color: #c9c5e8; }
+  .tag.check { background: rgba(251,191,36,.16); color: #fcd34d; }
   .tag.on { background: rgba(56,189,248,.14); color: #7dd3fc; }
 
   @keyframes flow { to { stroke-dashoffset: -32; } }
@@ -1404,10 +1405,15 @@ function drawDest() {
   }) : [el('p', { className: 'empty', textContent: 'No destination yet. Add one: Ledgerly, saifsys, any app with an API.' })]));
   $('destlog').replaceChildren(...(dest.log.length ? dest.log.map((x) => {
     const box = el('details', { className: 'dl' }), sum = el('summary');
-    sum.append(el('span', { className: 'tag ' + x.status, textContent: DSTATUS[x.status] || x.status }),
+    // a sent one with a warning (not for this app after all, changed there, files missing) must be seen without opening it
+    const check = x.status === 'sent' && x.error;
+    const label = check ? 'Check it' : x.status === 'skipped' && x.removed ? `Removed #${x.removed}` : DSTATUS[x.status] || x.status;
+    const wait = x.status === 'queued' && x.next > Date.now() ? ` · goes out ${when(x.next)}` : '';
+    sum.append(el('span', { className: 'tag ' + (check ? 'check' : x.status), textContent: label }),
       el('b', { textContent: `${x.party || 'Transaction'}${x.purpose ? ' · ' + x.purpose : ''}` }),
       el('span', { className: 'mono', textContent: x.amount ? `${x.amount} ${x.currency || ''}` : '' }),
-      el('span', { className: 'muted', textContent: `→ ${x.dest}${x.remoteId !== undefined && x.remoteId !== '' ? ' #' + x.remoteId : ''} · ${when(x.at)}` }));
+      el('span', { className: 'muted', textContent: `→ ${x.dest}${x.remoteId !== undefined && x.remoteId !== '' ? ' #' + x.remoteId : ''} · ${when(x.at)}${wait}` }));
+    if (check) sum.append(el('span', { className: 'muted bad', style: 'flex-basis:100%', textContent: x.error }));
     box.append(sum);
     if (x.error) box.append(el('p', { className: 'muted bad', style: 'margin:8px 0 0', textContent: x.error }));
     if (x.reason) box.append(el('p', { className: 'muted', style: 'margin:8px 0 0', textContent: 'AI: ' + x.reason }));

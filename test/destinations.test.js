@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createDestinations, schemaOf } from '../destinations.js';
 
 const JID = '123@g.us';
-function setup({ answer = () => ({ status: 200, body: { id: 77 } }), fill = () => ({ send: true, reason: 'expense', payload: { amount: 50, party: 'ADNOC' } }), extra = {} } = {}) {
+function setup({ answer = () => ({ status: 200, body: { id: 77 } }), fill = () => ({ send: true, reason: 'expense', payload: { amount: 50, party: 'ADNOC' } }), extra = {}, settleMs = 0 } = {}) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'dest-'));
   const media = path.join(data, 'g'); fs.mkdirSync(path.join(media, 'media'), { recursive: true });
   fs.writeFileSync(path.join(media, 'media', '1_slip.jpg'), 'jpgbytes');
@@ -17,7 +17,7 @@ function setup({ answer = () => ({ status: 200, body: { id: 77 } }), fill = () =
     if (a instanceof Error) throw a;
     return new Response(JSON.stringify(a.body ?? {}), { status: a.status });
   };
-  const d = createDestinations({ data, ai: () => ({ fill: async (i) => fill(i) }), files: (jid, rel) => path.join(media, rel), fetchImpl,
+  const d = createDestinations({ data, ai: () => ({ fill: async (i) => fill(i) }), files: (jid, rel) => path.join(media, rel), fetchImpl, settleMs,
     journey: (ids, s, note) => steps.push([ids, s, note]) });
   const dest = d.save({ name: 'Books', on: true, url: 'http://app.test/api/drafts', auth: { type: 'bearer', secret: 'k3y' }, sample: '{"amount": 1, "party": "x"}',
     files: 'after', filesUrl: 'http://app.test/api/files/{{id}}', groups: [JID], ...extra });
@@ -150,6 +150,7 @@ function appWith(extra = {}) {
     answer: (u, o) => {
       if (u.includes('/files/')) return { status: 200 };
       if (o.method === 'GET') return app.gone ? { status: 404 } : { status: 200, body: app.rec };
+      if (o.method === 'DELETE') { app.gone = true; return { status: 200, body: { ok: true } }; }
       app.rec = JSON.parse(o.body); return { status: 200, body: { id: 9 } };
     } });
   return { ...s, app };
@@ -177,4 +178,40 @@ test('details that change while a record is being sent follow it', async () => {
   hook = () => x.d.queue(JID, [{ ...x.tx, amount: 90 }]);
   x.d.queue(JID, [x.tx]); await x.d.tick(); await x.d.tick();
   assert.equal(posts(x.calls), 1); assert.equal(x.app.rec.amount, 90);
+});
+
+test('a new record waits for more news first, and each piece of news starts the wait again', async (t) => {
+  const start = Date.now(); let clock = start; t.mock.method(Date, 'now', () => clock);
+  const at = (min) => { clock = start + min * 60000; return clock; };
+  const { d, tx, calls } = setup({ settleMs: 5 * 60000 });
+  d.queue(JID, [tx]); await d.tick(at(0));
+  assert.equal(calls.length, 0);
+  at(4); d.queue(JID, [{ ...tx, party: 'ENOC' }]);                  // a second message, 4 minutes on
+  await d.tick(at(6)); assert.equal(calls.length, 0);              // 6 minutes after the first, 2 after the second
+  await d.tick(at(10)); assert.equal(posts(calls), 1);
+  assert.equal(d.log()[0].party, 'ENOC');                          // sent once, with the newest details
+});
+test('later details that say it is not for this app take out the untouched record', async () => {
+  const { d, tx, calls, app, steps } = appWith();
+  d.queue(JID, [tx]); await d.tick();
+  d.queue(JID, [{ ...tx, amount: 0 }]); await d.tick();             // now the AI says: not for this app
+  assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === 'http://app.test/api/drafts/9'));
+  const [x] = d.log();
+  assert.equal(x.status, 'skipped'); assert.equal(x.remoteId, ''); assert.equal(x.removed, 9);
+  assert.match(steps.at(-1)[2], /Removed #9/);
+  d.queue(JID, [tx]); await d.tick();                               // and back: it belongs here after all
+  assert.equal(posts(calls), 2); assert.equal(d.log()[0].status, 'sent');
+});
+test('a record a person changed, or posted, is never taken out', async () => {
+  const touched = appWith();
+  touched.d.queue(JID, [touched.tx]); await touched.d.tick(); touched.app.rec = { amount: 50, party: 'Fixed by hand' };
+  touched.d.queue(JID, [{ ...touched.tx, amount: 0 }]); await touched.d.tick();
+  assert.ok(!touched.calls.some((c) => c.method === 'DELETE'));
+  assert.equal(touched.d.log()[0].status, 'sent'); assert.match(touched.d.log()[0].error, /not for/);
+
+  const posted = appWith();
+  posted.d.queue(JID, [posted.tx]); await posted.d.tick(); posted.app.gone = true;
+  posted.d.queue(JID, [{ ...posted.tx, amount: 0 }]); await posted.d.tick();
+  assert.ok(!posted.calls.some((c) => c.method === 'DELETE'));
+  assert.equal(posted.d.log()[0].remoteId, 9); assert.match(posted.d.log()[0].error, /not for/);
 });

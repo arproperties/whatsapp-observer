@@ -81,7 +81,11 @@ export function slim(v, keep) {
 const dig = (o, p) => String(p || '').split('.').filter(Boolean).reduce((v, k) => (v == null ? v : v[k]), o);
 const short = (s, n = 2000) => (String(s).length > n ? String(s).slice(0, n) + '…' : String(s));
 
-export function createDestinations({ data, ai, files: fileOf, log = () => {}, journey = () => {}, fetchImpl = (...a) => fetch(...a) }) {
+// A new record waits this long after the transaction's last news: the bank slip or the "paid by" message usually
+// follows the first photo within a minute or two, and an app should get the record once it is clear who it belongs to.
+export const SETTLE_MS = 5 * 60000;
+
+export function createDestinations({ data, ai, files: fileOf, log = () => {}, journey = () => {}, fetchImpl = (...a) => fetch(...a), settleMs = SETTLE_MS }) {
   const F = { list: path.join(data, 'destinations.json'), log: path.join(data, 'deliveries.json') };
   const read = (f, or) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return or; throw e; } }; // a damaged file is never written over
   const save = (f, v) => writeAtomic(f, JSON.stringify(v, null, 1));
@@ -221,6 +225,16 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
     return { gone: r?.status === 404 || r?.status === 410, seen: r?.ok ? hash(r.raw) : '' };
   }
 
+  // Later details say a record we made is not for this app: take it out again, but only when it is plainly still
+  // ours, as we left it (still there and unchanged since). Anything a person touched or posted stays, with a warning.
+  async function unmake(d, cur, id) {
+    if (!d.updateUrl || !cur.seen) return false;
+    const now = await look(d, id);
+    if (now.gone || !now.seen || now.seen !== cur.seen) return false; // gone may mean posted: a person checks
+    const r = await call(d, 'DELETE', recordUrl(d, id)).catch(() => null);
+    return !!r?.ok;
+  }
+
   // ---- the queue ----
   // Called with the transactions a group's messages just added or changed.
   function queue(jid, txs, only = '') {
@@ -233,13 +247,14 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
         if (old) {
           old.tx = t;                                                       // whatever is sent next goes with the newest details
           if (old.status === 'sending') { old.changed = true; continue; }   // looked at again as soon as this send is over
-          if (['queued', 'retry'].includes(old.status)) continue;
           const made = old.remoteId != null && old.remoteId !== '';
+          if (old.status === 'queued' && !made) { old.next = Math.max(old.next || 0, Date.now() + settleMs); continue; } // more news: wait again
+          if (['queued', 'retry'].includes(old.status)) continue;
           if (old.unsure && !made) continue;                                // it may be there already: only a person sends it again
           if (old.status === 'sent' && !(made && more(d, old))) continue;   // nothing more this destination can take
-          Object.assign(old, { status: 'queued', update: made, next: 0, tries: 0, error: '' }); n++; continue;
+          Object.assign(old, { status: 'queued', update: made, next: made ? 0 : Date.now() + settleMs, tries: 0, error: '' }); n++; continue;
         }
-        dl[k] = { key: k, destId: d.id, dest: d.name, txId: t.id, jid, status: 'queued', tries: 0, next: 0, at: Date.now(), tx: t, files: [] };
+        dl[k] = { key: k, destId: d.id, dest: d.name, txId: t.id, jid, status: 'queued', tries: 0, next: Date.now() + settleMs, at: Date.now(), tx: t, files: [] };
         n++;
       }
     });
@@ -261,7 +276,11 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
     try {
       const f = await fill(d, tx);
       if (!f.send) {
-        if (update) { set({ status: 'sent', reason: f.reason, error: `Its new details say it is not for ${d.name}: check the record there` }); return journey(ids, 'fail', `Check it in ${d.name}: ${short(f.reason, 120)}`); }
+        if (update) {
+          const gone = await unmake(d, cur, remoteId);
+          if (gone) { set({ status: 'skipped', remoteId: '', removed: remoteId, seen: '', reason: f.reason, payload: f.payload, error: '' }); return journey(ids, 'skip', `Removed #${remoteId} from ${d.name}, not for it: ${short(f.reason, 120)}`); }
+          set({ status: 'sent', reason: f.reason, error: `Its new details say it is not for ${d.name}: check the record there` }); return journey(ids, 'fail', `Check it in ${d.name}: ${short(f.reason, 120)}`);
+        }
         set({ status: 'skipped', reason: f.reason, payload: f.payload }); return journey(ids, 'skip', `Not for ${d.name}: ${short(f.reason, 120)}`);
       }
       let filesSent = [], note = '', changed = false, r = null, request;
