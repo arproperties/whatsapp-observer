@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createDestinations, schemaOf } from '../destinations.js';
 
 const JID = '123@g.us';
-function setup({ answer = () => ({ status: 200, body: { id: 77 } }), fill = () => ({ send: true, reason: 'expense', payload: { amount: 50, party: 'ADNOC' } }) } = {}) {
+function setup({ answer = () => ({ status: 200, body: { id: 77 } }), fill = () => ({ send: true, reason: 'expense', payload: { amount: 50, party: 'ADNOC' } }), extra = {} } = {}) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'dest-'));
   const media = path.join(data, 'g'); fs.mkdirSync(path.join(media, 'media'), { recursive: true });
   fs.writeFileSync(path.join(media, 'media', '1_slip.jpg'), 'jpgbytes');
@@ -20,7 +20,7 @@ function setup({ answer = () => ({ status: 200, body: { id: 77 } }), fill = () =
   const d = createDestinations({ data, ai: () => ({ fill: async (i) => fill(i) }), files: (jid, rel) => path.join(media, rel), fetchImpl,
     journey: (ids, s, note) => steps.push([ids, s, note]) });
   const dest = d.save({ name: 'Books', on: true, url: 'http://app.test/api/drafts', auth: { type: 'bearer', secret: 'k3y' }, sample: '{"amount": 1, "party": "x"}',
-    files: 'after', filesUrl: 'http://app.test/api/files/{{id}}', groups: [JID] });
+    files: 'after', filesUrl: 'http://app.test/api/files/{{id}}', groups: [JID], ...extra });
   const tx = { id: 't1', amount: 50, party: 'ADNOC', sources: [{ id: 'm1', time: '10:00', name: 'Ali', text: 'paid', file: 'media/1_slip.jpg' }] };
   return { d, dest, tx, calls, steps, data };
 }
@@ -118,4 +118,63 @@ test('the AI filling the record also sees the transaction\'s files', async () =>
   assert.equal(seen.docs.length, 1);
   assert.equal(seen.docs[0].block.type, 'image');
   assert.equal(seen.docs[0].name, 'slip.jpg');
+});
+
+const later = (min) => Date.now() + min * 60000, posts = (calls) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/drafts')).length;
+test('no answer, or a server error, on a new record: never resent by itself, even when details change', async () => {
+  for (const a of [new Error('timeout'), { status: 500 }, { status: 502 }]) {
+    const { d, tx, calls } = setup({ answer: () => a });
+    d.queue(JID, [tx]); await d.tick(); await d.tick(later(500));
+    d.queue(JID, [{ ...tx, amount: 60 }]); await d.tick(later(500));
+    assert.equal(calls.length, 1); assert.equal(d.log()[0].status, 'failed'); assert.match(d.log()[0].error, /may have been saved/);
+    d.again(d.log()[0].key); await d.tick(); assert.equal(calls.length, 2);
+  }
+});
+test('an app that could not be reached at all is tried again', async () => {
+  const { d, tx, calls } = setup({ answer: (u, o, n) => (n === 1 ? Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) : { status: 200, body: { id: 5 } }) });
+  d.queue(JID, [tx]); await d.tick(); assert.equal(d.log()[0].status, 'retry');
+  await d.tick(later(2)); assert.equal(d.log()[0].status, 'sent'); assert.equal(posts(calls), 2);
+});
+test('a problem with the files never makes a second record', async () => {
+  let broken = true;
+  const { d, tx, calls } = setup({ answer: (u) => (u.includes('/files/') && broken ? new Error('cut off') : { status: 200, body: { id: 5 } }) });
+  d.queue(JID, [tx]); await d.tick(); await d.tick(later(500));
+  assert.equal(posts(calls), 1); assert.equal(d.log()[0].status, 'sent'); assert.match(d.log()[0].error, /Files/);
+  broken = false; d.queue(JID, [tx]); await d.tick();
+  assert.equal(posts(calls), 1); assert.deepEqual(d.log()[0].files, ['media/1_slip.jpg']); assert.equal(d.log()[0].error, '');
+});
+// a small app with one record that can be read, changed and deleted
+function appWith(extra = {}) {
+  const app = { rec: null, gone: false };
+  const s = setup({ extra: { updateUrl: 'http://app.test/api/drafts/{{id}}' }, fill: (i) => ({ send: i.tx.amount !== 0, reason: 'r', payload: { amount: i.tx.amount, party: i.tx.party } }), ...extra,
+    answer: (u, o) => {
+      if (u.includes('/files/')) return { status: 200 };
+      if (o.method === 'GET') return app.gone ? { status: 404 } : { status: 200, body: app.rec };
+      app.rec = JSON.parse(o.body); return { status: 200, body: { id: 9 } };
+    } });
+  return { ...s, app };
+}
+test('changed details update the same record', async () => {
+  const { d, tx, calls, app } = appWith();
+  d.queue(JID, [tx]); await d.tick(); d.queue(JID, [{ ...tx, amount: 75 }]); await d.tick();
+  assert.equal(posts(calls), 1); assert.equal(app.rec.amount, 75);
+  d.queue(JID, [{ ...tx, amount: 80 }]); await d.tick(); assert.equal(app.rec.amount, 80); assert.equal(d.log()[0].error, '');
+});
+test('a record a person changed, or posted, is never written over', async () => {
+  const { d, tx, app } = appWith();
+  d.queue(JID, [tx]); await d.tick(); app.rec = { amount: 50, party: 'Fixed by hand' };
+  for (const amount of [75, 76]) { d.queue(JID, [{ ...tx, amount }]); await d.tick(); assert.equal(app.rec.party, 'Fixed by hand'); assert.match(d.log()[0].error, /Changed by someone/); }
+  app.gone = true; d.queue(JID, [{ ...tx, amount: 77 }]); await d.tick();
+  assert.equal(app.rec.amount, 50); assert.match(d.log()[0].error, /no longer open/i);
+});
+test('a skipped one is sent when its details change', async () => {
+  const { d, tx, calls } = appWith();
+  d.queue(JID, [{ ...tx, amount: 0 }]); await d.tick(); assert.equal(d.log()[0].status, 'skipped');
+  d.queue(JID, [tx]); await d.tick(); assert.equal(d.log()[0].status, 'sent'); assert.equal(posts(calls), 1);
+});
+test('details that change while a record is being sent follow it', async () => {
+  let hook = () => {}; const x = appWith({ fill: async (i) => { const h = hook; hook = () => {}; h(); return { send: true, reason: '', payload: { amount: i.tx.amount, party: '' } }; } });
+  hook = () => x.d.queue(JID, [{ ...x.tx, amount: 90 }]);
+  x.d.queue(JID, [x.tx]); await x.d.tick(); await x.d.tick();
+  assert.equal(posts(x.calls), 1); assert.equal(x.app.rec.amount, 90);
 });

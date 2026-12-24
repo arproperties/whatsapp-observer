@@ -54,7 +54,7 @@ The key login is **off** unless `API_KEY` and `API_KEY_USER` are set on the serv
    - Sample JSON and Instructions: below
    - Lookup: name `accounts`, URL `https://<live Ledgerly address>/api/accounts`, fields `id, code, name, type, subtype`
    - Files: **After**, URL `https://<live Ledgerly address>/api/attachments/voucher_draft/{{id}}`, field `files`
-   - More: id path `id`
+   - More: id path `id`; update address `https://<live Ledgerly address>/api/vouchers/drafts/{{id}}` (so a draft gets later details)
 9. Press **Check**, then **Preview** (both send nothing). If the preview looks right, switch it **on**.
 10. Tell Francis to stop running the Chrome `ledgerly-bookkeeper` skill on the Accounting group, so nothing is drafted twice.
 11. Watch the first real expense: the Send to node turns green with the draft number; check it in Ledgerly under Vouchers, Draft · Not posted.
@@ -117,6 +117,6 @@ Amounts in lines (amount, debit, credit) are in fils: AED x 100 as a whole numbe
 ## Things to know
 
 - Ledgerly amounts given as numbers are fils (AED x 100). Narration max 255 characters, "What needs confirming" max 500: the instructions already cover this.
-- Each transaction is sent once per app. If Ledgerly is down, it retries after 1, 5, 30 and 120 minutes. A send cut off midway waits for **Send again**.
+- Each transaction is sent once per app. If Ledgerly is down, it retries after 1, 5, 30 and 120 minutes. If a draft may already have been saved (no answer came back), it waits for **Send again**: check Ledgerly first. Later details update the same draft, unless someone changed or posted it.
 - When the skill's rules change in claude.ai, paste the changed rules into the Instructions box too; the program does not sync with skills.
 - The Test message button shows only when WhatsApp is off, so it won't appear on live.

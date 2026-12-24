@@ -4,8 +4,8 @@
 //   lookups (GET URLs whose answer the AI may use, such as a chart of accounts), and how files go.
 // For each transaction from a linked group the AI fills exactly the sample's structure; plain code sends it.
 // Automatic, no approval step. Safe by design: one delivery per destination and transaction (never twice),
-// retries while the app is down, a log of every request and answer, and nothing is resent after a crash
-// mid-send (that one waits for a person to press Send again).
+// retries while the app is down, a log of every request and answer. When it is not certain whether a new record
+// arrived (no answer, a crash mid-send), it is never resent by itself: it waits for a person to press Send again.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -23,6 +23,11 @@ const FILES = ['none', 'multipart', 'after'];
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf', '.heic': 'image/heic' };
 
 export class DestError extends Error {}
+
+const REFUSED = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'];
+const neverArrived = (e) => REFUSED.includes(e?.cause?.code || e?.code);  // the connection was not even made
+const notTaken = (status) => [408, 429, 503].includes(status);            // the app says it did not handle it
+const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 
 // The sample JSON becomes a strict schema: same keys, same nesting, every value may also be null
 // (the AI leaves out what it does not know instead of guessing).
@@ -207,22 +212,33 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
     return { sent, error: '' };
   }
 
+  // Can this destination take anything new for a record it already has: changed details, or a file it lacks?
+  const more = (d, x) => !!d.updateUrl || (d.files === 'after' && (x.tx.sources || []).some((s) => s.file && !(x.files || []).includes(s.file)));
+  const recordUrl = (d, id) => d.updateUrl.replace(/\{\{id\}\}/g, encodeURIComponent(id));
+  // What the record looks like in the app now. '' = the app can't show it; gone = it isn't there any more.
+  async function look(d, id) {
+    const r = await call(d, 'GET', recordUrl(d, id)).catch(() => null);
+    return { gone: r?.status === 404 || r?.status === 410, seen: r?.ok ? hash(r.raw) : '' };
+  }
+
   // ---- the queue ----
   // Called with the transactions a group's messages just added or changed.
-  function queue(jid, txs) {
-    const dests = all().filter((d) => d.on && d.groups.includes(jid));
+  function queue(jid, txs, only = '') {
+    const dests = all().filter((d) => d.on && d.groups.includes(jid) && (!only || d.id === only));
     if (!dests.length || !txs.length) return 0;
     let n = 0;
     change((dl) => {
       for (const d of dests) for (const t of txs) {
         const k = key(d.id, t.id), old = dl[k];
-        if (old && ['queued', 'retry', 'sending'].includes(old.status)) { old.tx = t; continue; } // not sent yet: it goes with the newest details
-        if (old && old.status === 'sent') {
-          const fresh = (t.sources || []).some((s) => s.file && !(old.files || []).includes(s.file));
-          if (!d.updateUrl && !(d.files === 'after' && fresh)) continue; // nothing more this destination can take
-          Object.assign(old, { status: 'queued', update: true, tx: t, next: 0, tries: 0, error: '' }); n++; continue;
+        if (old) {
+          old.tx = t;                                                       // whatever is sent next goes with the newest details
+          if (old.status === 'sending') { old.changed = true; continue; }   // looked at again as soon as this send is over
+          if (['queued', 'retry'].includes(old.status)) continue;
+          const made = old.remoteId != null && old.remoteId !== '';
+          if (old.unsure && !made) continue;                                // it may be there already: only a person sends it again
+          if (old.status === 'sent' && !(made && more(d, old))) continue;   // nothing more this destination can take
+          Object.assign(old, { status: 'queued', update: made, next: 0, tries: 0, error: '' }); n++; continue;
         }
-        if (old && old.status === 'skipped') continue;
         dl[k] = { key: k, destId: d.id, dest: d.name, txId: t.id, jid, status: 'queued', tries: 0, next: 0, at: Date.now(), tx: t, files: [] };
         n++;
       }
@@ -235,53 +251,79 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
   async function deliver(k) {
     const cur = deliveries()[k], d = cur && all().find((x) => x.id === cur.destId);
     if (!cur) return;
-    const ids = (cur.tx.sources || []).map((s) => s.id);
+    const ids = (cur.tx.sources || []).map((s) => s.id), tx = { ...cur.tx, jid: cur.jid };
     const set = (patch) => change((dl) => { if (dl[k]) Object.assign(dl[k], patch, { at: Date.now() }); return dl[k]; });
-    if (!d || !d.on) { set({ status: 'skipped', reason: 'The destination was turned off or removed' }); return journey(ids, 'skip', 'Destination off'); }
-    set({ status: 'sending' }); // marked first: a crash now never sends twice
+    const update = !!cur.update && cur.remoteId != null && cur.remoteId !== '';
+    if (!d || !d.on) { set({ status: update ? 'sent' : 'skipped', reason: 'The destination was turned off or removed' }); return journey(ids, 'skip', 'Destination off'); }
+    set({ status: 'sending', changed: false, unsure: false }); // marked first: a crash now never sends twice
     journey(ids, 'now', `Sending to ${d.name}`);
+    let remoteId = update ? cur.remoteId : null, posting = false; // posting: a new record is on its way and we don't know yet if it arrived
     try {
-      const f = await fill(d, { ...cur.tx, jid: cur.jid });
-      if (!f.send) { set({ status: 'skipped', reason: f.reason, payload: f.payload }); return journey(ids, 'skip', `Not for ${d.name}: ${short(f.reason, 120)}`); }
-      const update = cur.update && cur.remoteId;
-      if (update && !d.updateUrl) {
-        // only new files to add to the record already there
-        const r = await sendFilesAfter(d, { ...cur.tx, jid: cur.jid }, cur.remoteId, cur.files || []);
-        set({ status: r.error ? 'failed' : 'sent', files: [...(cur.files || []), ...r.sent], error: r.error, reason: f.reason });
-        return journey(ids, r.error ? 'fail' : 'done', r.error ? `${d.name}: ${short(r.error, 120)}` : `New file${r.sent.length > 1 ? 's' : ''} added in ${d.name}`);
+      const f = await fill(d, tx);
+      if (!f.send) {
+        if (update) { set({ status: 'sent', reason: f.reason, error: `Its new details say it is not for ${d.name}: check the record there` }); return journey(ids, 'fail', `Check it in ${d.name}: ${short(f.reason, 120)}`); }
+        set({ status: 'skipped', reason: f.reason, payload: f.payload }); return journey(ids, 'skip', `Not for ${d.name}: ${short(f.reason, 120)}`);
       }
-      const url = update ? d.updateUrl.replace(/\{\{id\}\}/g, encodeURIComponent(cur.remoteId)) : d.url;
-      const method = update ? 'PUT' : d.method;
-      let body, extra = { 'Idempotency-Key': k }, inline = [];
-      if (d.files === 'multipart' && !update) {
-        body = new FormData();
-        for (const [name, v] of Object.entries(f.payload || {})) if (v != null) body.append(name, typeof v === 'object' ? JSON.stringify(v) : String(v));
-        inline = attach(body, d, { ...cur.tx, jid: cur.jid });
-      } else { body = JSON.stringify(f.payload); extra['Content-Type'] = 'application/json'; }
-      const r = await call(d, method, url, body, extra);
-      const request = { method, url, payload: f.payload };
-      if (!r.ok) {
-        const again = r.status >= 500 || r.status === 408 || r.status === 429;
-        const tries = (cur.tries || 0) + 1, wait = again && RETRY_MINUTES[tries - 1];
-        set({ status: wait ? 'retry' : 'failed', tries, next: wait ? Date.now() + wait * 60000 : 0, request, response: { status: r.status, body: r.text }, reason: f.reason,
-          error: `${d.name} answered ${r.status}${wait ? `, trying again in ${wait} min` : ''}` });
-        return journey(ids, wait ? 'now' : 'fail', `${d.name} answered ${r.status}${wait ? ', will retry' : ''}`);
+      let filesSent = [], note = '', changed = false, r = null, request;
+      if (!update || d.updateUrl) {
+        if (update) {
+          // never write over what a person changed there, or a record that was posted or deleted
+          const now = await look(d, remoteId);
+          if (now.gone) { set({ status: 'sent', reason: f.reason, error: `No longer open in ${d.name} (posted or deleted): new details not sent` }); return journey(ids, 'fail', `New details not sent: #${remoteId} is no longer open in ${d.name}`); }
+          if (cur.seen && now.seen && now.seen !== cur.seen) note = `Changed by someone in ${d.name}: new details not sent`;
+        }
+        if (!note) {
+          const url = update ? recordUrl(d, remoteId) : d.url, method = update ? 'PUT' : d.method;
+          let body, extra = { 'Idempotency-Key': k };
+          if (d.files === 'multipart' && !update) {
+            body = new FormData();
+            for (const [name, v] of Object.entries(f.payload || {})) if (v != null) body.append(name, typeof v === 'object' ? JSON.stringify(v) : String(v));
+            filesSent = attach(body, d, tx);
+          } else { body = JSON.stringify(f.payload); extra['Content-Type'] = 'application/json'; }
+          request = { method, url, payload: f.payload };
+          posting = !update;
+          r = await call(d, method, url, body, extra);
+          if (!r.ok) {
+            const unsure = posting && r.status >= 500 && !notTaken(r.status);
+            const again = !unsure && (r.status >= 500 || notTaken(r.status));
+            const tries = (cur.tries || 0) + 1, wait = again && RETRY_MINUTES[tries - 1];
+            set({ status: wait ? 'retry' : 'failed', unsure, tries, next: wait ? Date.now() + wait * 60000 : 0, request, response: { status: r.status, body: r.text }, reason: f.reason,
+              error: `${d.name} answered ${r.status}${wait ? `, trying again in ${wait} min` : unsure ? `. It may have been saved: check ${d.name} before sending it again.` : ''}` });
+            return journey(ids, wait ? 'now' : 'fail', `${d.name} answered ${r.status}${wait ? ', will retry' : unsure ? ': check it there' : ''}`);
+          }
+          if (!update) remoteId = dig(r.json, d.idPath);
+          posting = false; changed = update;
+          // saved at once: from here on this record exists, and a problem with its files never makes a second one
+          set({ remoteId: remoteId ?? '', request, response: { status: r.status, body: r.text }, reason: f.reason, sentAt: Date.now() });
+        }
       }
-      const remoteId = update ? cur.remoteId : dig(r.json, d.idPath);
-      let filesSent = inline, filesError = '';
-      if (d.files === 'after') {
-        if (remoteId == null || remoteId === '') filesError = `Files not sent: no "${d.idPath}" in the answer`;
-        else { const fr = await sendFilesAfter(d, { ...cur.tx, jid: cur.jid }, remoteId, update ? cur.files || [] : []); filesSent = fr.sent; filesError = fr.error; }
+      if (d.files === 'after' && (tx.sources || []).some((s) => s.file)) {
+        if (remoteId == null || remoteId === '') note = `Files not sent: no "${d.idPath}" in the answer`;
+        else {
+          const fr = await sendFilesAfter(d, tx, remoteId, cur.files || []).catch((e) => ({ sent: [], error: `Files: ${short(e.message, 200)}` }));
+          filesSent = fr.sent; note = [note, fr.error].filter(Boolean).join(' · ');
+        }
       }
-      set({ status: 'sent', remoteId: remoteId ?? '', request, response: { status: r.status, body: r.text }, files: [...(update ? cur.files || [] : []), ...filesSent], error: filesError, reason: f.reason, sentAt: Date.now() });
+      const seen = r && d.updateUrl && remoteId != null && remoteId !== '' ? (await look(d, remoteId)).seen : cur.seen || '';
+      set({ status: 'sent', seen, files: [...(cur.files || []), ...filesSent], error: note, reason: f.reason });
       log('delivered', d.name, cur.txId, remoteId ?? '');
-      journey(ids, filesError ? 'fail' : 'done', `${update ? 'Updated' : 'Sent'} in ${d.name}${remoteId ? ` #${remoteId}` : ''}${filesSent.length ? ` · ${filesSent.length} file${filesSent.length > 1 ? 's' : ''}` : ''}${filesError ? ` · ${filesError}` : ''}`);
+      const what = !update ? 'Sent' : changed ? 'Updated' : filesSent.length ? 'New file added' : 'Checked';
+      journey(ids, note ? 'fail' : 'done', `${what} in ${d.name}${remoteId ? ` #${remoteId}` : ''}${filesSent.length ? ` · ${filesSent.length} file${filesSent.length > 1 ? 's' : ''}` : ''}${note ? ` · ${note}` : ''}`);
     } catch (e) {
-      // the app could not be reached, or the AI failed: nothing reached the app, so trying again is safe
-      const tries = (cur.tries || 0) + 1, wait = RETRY_MINUTES[tries - 1], why = short(e.message || String(e), 300);
+      const why = short(e.message || String(e), 300);
       log('delivery failed', d.name, cur.txId, why);
+      if (posting && !neverArrived(e)) { // sent, but no answer came back: sending it again could make a second record
+        set({ status: 'failed', unsure: true, error: `No answer from ${d.name} (${why}). It may have been saved: check there before sending it again.` });
+        return journey(ids, 'fail', `No answer from ${d.name}: check it there`);
+      }
+      // nothing new reached the app (or it was only an update, safe to repeat)
+      const tries = (cur.tries || 0) + 1, wait = RETRY_MINUTES[tries - 1];
       set({ status: wait ? 'retry' : 'failed', tries, next: wait ? Date.now() + wait * 60000 : 0, error: `${why}${wait ? ` · trying again in ${wait} min` : ''}` });
       journey(ids, wait ? 'now' : 'fail', `${d.name}: ${short(why, 100)}`);
+    } finally {
+      // new details came in while this one was being sent
+      const x = deliveries()[k];
+      if (x?.changed) { set({ changed: false }); if (['sent', 'skipped', 'failed'].includes(x.status)) queue(x.jid, [x.tx], x.destId); }
     }
   }
   async function tick(now = Date.now()) {
@@ -290,14 +332,14 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
   }
   // after a restart: one left mid-send may or may not have arrived, so a person decides
   function recover() {
-    change((dl) => { for (const x of Object.values(dl)) if (x.status === 'sending') Object.assign(x, { status: 'failed', error: 'Stopped while sending. Check the destination before sending it again.' }); });
+    change((dl) => { for (const x of Object.values(dl)) if (x.status === 'sending') Object.assign(x, { status: 'failed', unsure: true, error: 'Stopped while sending. Check the destination before sending it again.' }); });
   }
   // the page's Send again button: only for one that did not arrive
   function again(k) {
     return change((dl) => {
       const x = dl[k];
       if (!x || !['failed', 'skipped'].includes(x.status)) throw new DestError('Only a failed or skipped one can be sent again');
-      Object.assign(x, { status: 'queued', tries: 0, next: 0, error: '' });
+      Object.assign(x, { status: 'queued', update: x.remoteId != null && x.remoteId !== '', unsure: false, tries: 0, next: 0, error: '' }); // one that is there already is only updated
       return true;
     });
   }

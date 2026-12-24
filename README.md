@@ -110,9 +110,11 @@ Transactions read from a group can go to other apps automatically, with no appro
 
 For each new or changed transaction the AI fills exactly the sample's structure, reading the transaction, its messages and its files (invoice, bank slip), or decides it does not belong in that app and says why. Then plain code sends it:
 
-- once per destination and transaction (`deliveries.json`), with an `Idempotency-Key` header; a new file on a sent transaction is added to the same record, nothing else is resent unless an update address is set;
-- an app that is down (5xx, 408, 429, no answer) is tried again after 1, 5, 30 and 120 minutes; a refused record (other 4xx) is not, and the log shows the app's answer;
-- one stopped mid-send by a restart is never resent by itself: it waits for **Send again** on the page.
+- once per destination and transaction (`deliveries.json`), with an `Idempotency-Key` header; new files on a sent transaction are added to the same record;
+- changed details go to the same record too, when an **update address** is set (PUT, such as `https://app/api/drafts/{{id}}`). The app reads the record there first (GET, same address): one that a person changed, or that is gone (posted or deleted), is left alone and the log says so;
+- a skipped one is looked at again when its details change (an unpaid bill that gets paid);
+- an app that is down (can't be reached, or answers 503, 408 or 429) is tried again after 1, 5, 30 and 120 minutes; a refused record (other 4xx) is not, and the log shows the app's answer;
+- a new record is never resent by itself when it may have arrived (no answer came back, another 5xx, or a restart mid-send): check the app, then use **Send again** on the page.
 
 The page shows every delivery with what was sent and what came back, **Check connection**, and **Preview** (what the AI would send for the latest transaction, without sending). App-specific rules, such as amounts in fils or a note's length limit, go in the instructions, not the code.
 
