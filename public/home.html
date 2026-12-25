@@ -91,7 +91,11 @@
   .stage { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .stagehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 2px 4px 0; }
   .stagehead h2 { margin: 0; font: 600 22px var(--display); }
-  .focus { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; transition: border-color .5s, box-shadow .5s; }
+  /* one card: the last journey on top, the pipeline under it */
+  .journey { position: relative; z-index: 5; padding: 0; transition: border-color .5s; } /* the pause editor can hang over the page below */
+  .journey:has(.focus.live) { border-color: rgba(244,114,182,.55) !important; }
+  .journey .flow { border-top: 1px solid var(--stroke); }
+  .focus { position: relative; overflow: hidden; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; transition: border-color .5s, box-shadow .5s; }
   .focus .av { width: 58px; height: 58px; border-radius: 18px; font-size: 19px; }
   .focus.idle .av { background: var(--surface-2); box-shadow: none; color: var(--mute); }
   .fhead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
@@ -105,7 +109,7 @@
 
   /* the pipeline: an n8n-style canvas. Nodes are placed by layoutFlow(); wires are SVG curves. */
   @property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-  .flow { position: relative; z-index: 5; padding: 18px 22px 16px; } /* the pause editor can hang over the page below */
+  .flow { position: relative; padding: 18px 22px 16px; }
   .nd.edit .box { cursor: pointer; } .nd.edit .box:hover, .nd.edit .box:focus-visible { border-color: var(--p1); box-shadow: 0 0 0 5px rgba(167,139,250,.14), 0 16px 30px -14px rgba(0,0,0,.9); }
   .nd .cog { position: absolute; left: -7px; bottom: -7px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, var(--p1), var(--p2)); color: #fff; border: 3px solid #0b0a18; font-size: 10px; }
   .pop { position: absolute; z-index: 10; width: 350px; max-width: calc(100% - 20px); padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 7px; }
@@ -343,7 +347,8 @@
         <span class="mono muted" id="maptime"></span>
         <button class="btn small" id="golive" type="button" hidden>Back to live</button>
       </div>
-      <div class="focus glass idle" id="focus" aria-live="polite">
+      <div class="journey glass" id="journey">
+      <div class="focus idle" id="focus" aria-live="polite">
         <div class="fhead">
           <div class="av" id="focusav">·</div>
           <div class="fmeta"><span class="label" id="focuslabel">Standing by</span><b id="focusname">No agent is working</b><span class="muted" id="focusgroup">When a message arrives in a group, its agent comes here.</span></div>
@@ -360,7 +365,7 @@
           <div class="draft" id="whydraft" hidden></div>
         </div>
       </div>
-      <div class="flow glass"><span class="label">The pipeline</span>
+      <div class="flow"><span class="label">The pipeline</span>
         <div class="canvas" id="canvas"><svg id="wires" aria-hidden="true"></svg><div id="nodes"></div>
           <div class="bub in" id="inbub" hidden><i id="inwho"></i><span id="intx"></span></div>
           <div class="bub out" id="outbub" hidden><i>Reply sent</i><span id="outtx"></span></div>
@@ -376,6 +381,7 @@
           <div class="seg" id="seghead" role="group" aria-label="Give a person first"></div>
           <span class="muted" id="popstatus" role="status"></span>
         </div>
+      </div>
       </div>
     </div>
   </section>
@@ -1095,7 +1101,7 @@ function drawJourney() {
 
   // the focus card: the agent this journey belongs to
   const g = j ? j.group : quietGroup, a = g && agents.find((x) => x.jid && x.group === g), name = a?.name || g || '';
-  $('focus').className = 'focus glass' + (g ? '' : ' idle') + (live ? ' live' : '');
+  $('focus').className = 'focus' + (g ? '' : ' idle') + (live ? ' live' : '');
   $('focusav').replaceWith(Object.assign(g ? avatar(name) : el('div', { className: 'av', textContent: '·' }), { id: 'focusav' }));
   $('focuslabel').textContent = !j ? (g ? 'No recent activity' : 'Standing by') : live ? 'Awake · working now' : 'Last journey';
   $('focusname').textContent = g ? name : 'No agent is working';
@@ -1520,7 +1526,7 @@ $('testform').onsubmit = async (e) => {
 };
 loadDest().catch(() => {});
 
-window.fx?.revealAll([document.querySelector('header'), document.querySelector('.rail'), document.querySelector('.stagehead'), document.querySelector('.focus'), document.querySelector('.flow')].filter(Boolean), 90);
+window.fx?.revealAll([document.querySelector('header'), document.querySelector('.rail'), document.querySelector('.stagehead'), document.querySelector('.journey')].filter(Boolean), 90);
 // AI on/off can change in another tab: refresh the agents now and then
 setInterval(() => { if (!document.hidden) loadAgents().catch(() => {}); }, 30000);
 setTimeout(() => document.querySelectorAll('.label:not([id])').forEach((l, i) => setTimeout(() => window.fx?.scramble(l), i * 120)), 500);
