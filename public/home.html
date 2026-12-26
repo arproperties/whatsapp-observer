@@ -70,7 +70,9 @@
   /* ---------- the live view: one card per agent at work, side by side ---------- */
   .glass { background: rgba(16,13,34,.74); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--stroke); border-radius: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
   .live { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: stretch; }
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; } /* three to a row; two, then one, on smaller screens */
+  @media (max-width: 1100px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 700px) { .cards { grid-template-columns: 1fr; } }
   #cardsearch { width: min(280px, 100%); min-height: 36px; padding: 6px 12px; margin-left: auto; }
   /* every agent's card is compact and calm, so all of them fit on one screen: name and status, one line of chat, the pipeline */
   .journey.mini { display: flex; flex-direction: column; cursor: pointer; transition: border-color .3s, background .3s; }
