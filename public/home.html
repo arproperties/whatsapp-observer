@@ -1008,28 +1008,31 @@ function drawCards() {
   $('docksub').textContent = all.length ? `${all.length} agent${all.length > 1 ? 's' : ''} · each fan is today's messages · click one to see its last journey` : '';
   drawSky(all, q);
   drawPopCard(all);
+  autoPop(all);
 }
 
 
 // Click an agent in the crew: its card flies out of the node into a popup over the page.
+// It also opens by itself when an agent starts working (auto), see autoPop().
 let popCard = null;
-function showAgent(group) {
+function showAgent(group, auto = false) {
   const from = box(sky.nodes.get(group)?.ring);
   if (popCard && popCard.group !== group) closeAgent(true);
   const fresh = !popCard;
   if (fresh) popCard = makeCard();
-  popCard.group = group;
+  popCard.group = group; popCard.auto = auto;
   $('agentpop').hidden = false;
   if (fresh) $('agentpopbox').replaceChildren(popCard.root);
   drawPopCard(roster());
   if (fresh) leap(popCard.root, from, 262);
-  setTimeout(() => popCard?.q.close.focus({ preventScroll: true }), 50);
+  if (!auto) setTimeout(() => popCard?.q.close.focus({ preventScroll: true }), 50); // an automatic popup never takes the keyboard
 }
 function drawPopCard(all) {
   if (!popCard) return;
   const r = all.find((x) => x.group === popCard.group);
   if (!r) return closeAgent(true);
   Object.assign(popCard, { agent: r.a, j: r.j, pin: true });
+  if (isLive(r.j)) autoSeen.add(r.j.id); // this piece of work has been shown: it never pops up again by itself
   drawCard(popCard);
   popCard.q.label.textContent = isLive(r.j) ? 'Awake · working now' : r.j ? 'Last journey' : 'No recent activity';
 }
@@ -1044,6 +1047,25 @@ function closeAgent(instant) {
   if (!instant) homecoming(sky.nodes.get(g)?.ring, from, 262);
 }
 $('agentpop').addEventListener('click', (e) => { if (e.target === $('agentpop')) closeAgent(); });
+// touching the popup makes it yours: it stops closing or switching by itself
+$('agentpopbox').addEventListener('pointerdown', () => { if (popCard) popCard.auto = false; });
+
+// An agent starts working: its popup opens by itself, the newest first. When the work is done it stays
+// AUTO_STAY so the result can be read, then floats back; another agent that started meanwhile takes its place.
+// Never over a popup you opened or touched, nor over the group panel or another window.
+const AUTO_STAY = 20000, autoSeen = new Set();
+function autoPop(all) {
+  const next = all.filter((r) => isLive(r.j) && !autoSeen.has(r.j.id)).sort((x, y) => y.j.at - x.j.at)[0];
+  if (popCard) {
+    if (!popCard.auto || isLive(popCard.j)) return;
+    const done = !popCard.j || Date.now() - endOf(popCard.j) > AUTO_STAY;
+    if (!next && !done) return;
+    closeAgent();
+  }
+  if (!next || document.querySelector('.sheet.open, .dialog.open')) return;
+  autoSeen.add(next.j.id);
+  showAgent(next.group, true);
+}
 // Esc closes the pause box first, then the popup (this runs before the pause box's own handler)
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && popCard && $('pausepop').hidden) closeAgent(); }, true);
 // ---------- the constellation: the hub in the middle, one node per agent on a ring, today's messages fanned out behind it ----------
