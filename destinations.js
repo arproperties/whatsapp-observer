@@ -381,7 +381,16 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
       return { name: l.name, status: r.status, ok: r.ok, text: r.ok ? `${(r.text || '').length} characters` : short(r.text, 200) };
     }));
   }
-  const log_ = (limit = 60) => Object.values(deliveries()).sort((a, b) => b.at - a.at).slice(0, limit)
-    .map(({ tx, ...x }) => ({ ...x, amount: tx?.amount, currency: tx?.currency, party: tx?.party, purpose: tx?.purpose, date: tx?.date }));
+  // one page of the log, newest first; `before` is the cursor of the last row already shown ("<at>:<key>"), so ties on `at` never skip a row
+  const cursor = (x) => `${x.at}:${x.key}`;
+  const newer = (a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  const log_ = ({ before = '', limit = 30 } = {}) => {
+    const rows = Object.values(deliveries()).sort(newer);
+    const [at, ...k] = String(before).split(':'), key = k.join(':');
+    const from = before ? rows.findIndex((x) => newer(x, { at: Number(at), key }) > 0) : 0;
+    const page = from < 0 ? [] : rows.slice(from, from + limit);
+    return { items: page.map(({ tx, ...x }) => ({ ...x, amount: tx?.amount, currency: tx?.currency, party: tx?.party, purpose: tx?.purpose, date: tx?.date })),
+      next: from >= 0 && from + limit < rows.length ? cursor(page[page.length - 1]) : null };
+  };
   return { list, save: saveDest, remove, queue, tick, recover, again, preview, check, log: log_ };
 }

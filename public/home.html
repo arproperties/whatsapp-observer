@@ -623,6 +623,7 @@
       <div class="dlist" id="destlist"></div>
       <span class="label" style="margin-top:8px">What was sent</span>
       <div class="dlist" id="destlog"></div>
+      <div class="line"><button class="btn small" id="destmore" type="button" hidden>Show older</button></div>
     </div>
     <form id="destform" style="display:none;flex-direction:column;gap:14px" autocomplete="off">
       <div class="line"><button class="btn small" id="destback" type="button">← All destinations</button><span class="muted" id="destformtitle" style="flex:1"></span>
@@ -1778,7 +1779,20 @@ function drawDest() {
     b.onclick = () => editDest(d);
     return b;
   }) : [el('p', { className: 'empty', textContent: 'No destination yet. Add one: Ledgerly, saifsys, any app with an API.' })]));
-  $('destlog').replaceChildren(...(dest.log.length ? dest.log.map((x) => {
+  $('destlog').replaceChildren(...(dest.log.length ? dest.log.map(logRow) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nothing sent yet.' })]));
+  $('destmore').hidden = !dest.next;
+}
+// older deliveries come a page at a time, after the last row shown
+$('destmore').onclick = async () => {
+  const b = $('destmore'); b.disabled = true; b.textContent = 'Loading…';
+  try {
+    const r = await (await get('/api/destinations?before=' + encodeURIComponent(dest.next))).json();
+    dest.log.push(...r.log); dest.next = r.next;
+    $('destlog').append(...r.log.map(logRow)); b.hidden = !r.next;
+  } catch { say('destmsg', 'Could not load older ones', true); }
+  b.disabled = false; b.textContent = 'Show older';
+};
+function logRow(x) {
     const box = el('details', { className: 'dl' }), sum = el('summary');
     // a sent one with a warning (not for this app after all, changed there, files missing) must be seen without opening it
     const check = x.status === 'sent' && x.error;
@@ -1801,7 +1815,6 @@ function drawDest() {
       box.append(again);
     }
     return box;
-  }) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nothing sent yet.' })]));
 }
 function lookupRow(l = {}) {
   const r = el('div', { className: 'lk' });

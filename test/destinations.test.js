@@ -43,7 +43,7 @@ test('a transaction is sent once with the key, then its files go to the new reco
   assert.deepEqual(JSON.parse(calls[0].body), { amount: 50, party: 'ADNOC' });
   assert.equal(calls[1].url, 'http://app.test/api/files/77');
   assert.ok(calls[1].body instanceof FormData);
-  const [x] = d.log();
+  const [x] = d.log().items;
   assert.equal(x.status, 'sent'); assert.equal(x.remoteId, 77); assert.deepEqual(x.files, ['media/1_slip.jpg']);
   assert.equal(steps.at(-1)[1], 'done');
   // the same transaction again: nothing more is sent
@@ -59,13 +59,13 @@ test('a new file on a sent transaction is added to the same record, nothing else
   await d.tick();
   assert.equal(calls.length, 3);
   assert.equal(calls[2].url, 'http://app.test/api/files/77');
-  assert.deepEqual(d.log()[0].files, ['media/1_slip.jpg', 'media/2_invoice.pdf']);
+  assert.deepEqual(d.log().items[0].files, ['media/1_slip.jpg', 'media/2_invoice.pdf']);
 });
 
 test('an app that is down is tried again later; a refused record is not', async () => {
   const down = setup({ answer: () => ({ status: 503 }) });
   down.d.queue(JID, [down.tx]); await down.d.tick();
-  assert.equal(down.d.log()[0].status, 'retry');
+  assert.equal(down.d.log().items[0].status, 'retry');
   await down.d.tick(); // not due yet
   assert.equal(down.calls.length, 1);
   await down.d.tick(Date.now() + 2 * 60000);
@@ -74,15 +74,15 @@ test('an app that is down is tried again later; a refused record is not', async 
   const bad = setup({ answer: () => ({ status: 400, body: { error: 'Pick the kind of voucher' } }) });
   bad.d.queue(JID, [bad.tx]); await bad.d.tick(); await bad.d.tick(Date.now() + 3600e3);
   assert.equal(bad.calls.length, 1);
-  assert.equal(bad.d.log()[0].status, 'failed');
-  assert.match(bad.d.log()[0].response.body, /Pick the kind/);
+  assert.equal(bad.d.log().items[0].status, 'failed');
+  assert.match(bad.d.log().items[0].response.body, /Pick the kind/);
 });
 
 test('the AI can decide a transaction is not for this app', async () => {
   const { d, tx, calls } = setup({ fill: () => ({ send: false, reason: 'income, not an expense', payload: { amount: null, party: null } }) });
   d.queue(JID, [tx]); await d.tick();
   assert.equal(calls.length, 0);
-  assert.equal(d.log()[0].status, 'skipped');
+  assert.equal(d.log().items[0].status, 'skipped');
 });
 
 test('one stopped mid-send is never resent by itself; Send again does it', async () => {
@@ -92,9 +92,9 @@ test('one stopped mid-send is never resent by itself; Send again does it', async
   Object.values(dl)[0].status = 'sending'; fs.writeFileSync(f, JSON.stringify(dl));
   d.recover(); await d.tick();
   assert.equal(calls.length, 0);
-  assert.equal(d.log()[0].status, 'failed');
-  d.again(d.log()[0].key); await d.tick();
-  assert.equal(d.log()[0].status, 'sent');
+  assert.equal(d.log().items[0].status, 'failed');
+  d.again(d.log().items[0].key); await d.tick();
+  assert.equal(d.log().items[0].status, 'sent');
 });
 
 test('the key is never shown back, and kept when the form leaves it empty', () => {
@@ -126,22 +126,22 @@ test('no answer, or a server error, on a new record: never resent by itself, eve
     const { d, tx, calls } = setup({ answer: () => a });
     d.queue(JID, [tx]); await d.tick(); await d.tick(later(500));
     d.queue(JID, [{ ...tx, amount: 60 }]); await d.tick(later(500));
-    assert.equal(calls.length, 1); assert.equal(d.log()[0].status, 'failed'); assert.match(d.log()[0].error, /may have been saved/);
-    d.again(d.log()[0].key); await d.tick(); assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1); assert.equal(d.log().items[0].status, 'failed'); assert.match(d.log().items[0].error, /may have been saved/);
+    d.again(d.log().items[0].key); await d.tick(); assert.equal(calls.length, 2);
   }
 });
 test('an app that could not be reached at all is tried again', async () => {
   const { d, tx, calls } = setup({ answer: (u, o, n) => (n === 1 ? Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) : { status: 200, body: { id: 5 } }) });
-  d.queue(JID, [tx]); await d.tick(); assert.equal(d.log()[0].status, 'retry');
-  await d.tick(later(2)); assert.equal(d.log()[0].status, 'sent'); assert.equal(posts(calls), 2);
+  d.queue(JID, [tx]); await d.tick(); assert.equal(d.log().items[0].status, 'retry');
+  await d.tick(later(2)); assert.equal(d.log().items[0].status, 'sent'); assert.equal(posts(calls), 2);
 });
 test('a problem with the files never makes a second record', async () => {
   let broken = true;
   const { d, tx, calls } = setup({ answer: (u) => (u.includes('/files/') && broken ? new Error('cut off') : { status: 200, body: { id: 5 } }) });
   d.queue(JID, [tx]); await d.tick(); await d.tick(later(500));
-  assert.equal(posts(calls), 1); assert.equal(d.log()[0].status, 'sent'); assert.match(d.log()[0].error, /Files/);
+  assert.equal(posts(calls), 1); assert.equal(d.log().items[0].status, 'sent'); assert.match(d.log().items[0].error, /Files/);
   broken = false; d.queue(JID, [tx]); await d.tick();
-  assert.equal(posts(calls), 1); assert.deepEqual(d.log()[0].files, ['media/1_slip.jpg']); assert.equal(d.log()[0].error, '');
+  assert.equal(posts(calls), 1); assert.deepEqual(d.log().items[0].files, ['media/1_slip.jpg']); assert.equal(d.log().items[0].error, '');
 });
 // a small app with one record that can be read, changed and deleted
 function appWith(extra = {}) {
@@ -159,19 +159,19 @@ test('changed details update the same record', async () => {
   const { d, tx, calls, app } = appWith();
   d.queue(JID, [tx]); await d.tick(); d.queue(JID, [{ ...tx, amount: 75 }]); await d.tick();
   assert.equal(posts(calls), 1); assert.equal(app.rec.amount, 75);
-  d.queue(JID, [{ ...tx, amount: 80 }]); await d.tick(); assert.equal(app.rec.amount, 80); assert.equal(d.log()[0].error, '');
+  d.queue(JID, [{ ...tx, amount: 80 }]); await d.tick(); assert.equal(app.rec.amount, 80); assert.equal(d.log().items[0].error, '');
 });
 test('a record a person changed, or posted, is never written over', async () => {
   const { d, tx, app } = appWith();
   d.queue(JID, [tx]); await d.tick(); app.rec = { amount: 50, party: 'Fixed by hand' };
-  for (const amount of [75, 76]) { d.queue(JID, [{ ...tx, amount }]); await d.tick(); assert.equal(app.rec.party, 'Fixed by hand'); assert.match(d.log()[0].error, /Changed by someone/); }
+  for (const amount of [75, 76]) { d.queue(JID, [{ ...tx, amount }]); await d.tick(); assert.equal(app.rec.party, 'Fixed by hand'); assert.match(d.log().items[0].error, /Changed by someone/); }
   app.gone = true; d.queue(JID, [{ ...tx, amount: 77 }]); await d.tick();
-  assert.equal(app.rec.amount, 50); assert.match(d.log()[0].error, /no longer open/i);
+  assert.equal(app.rec.amount, 50); assert.match(d.log().items[0].error, /no longer open/i);
 });
 test('a skipped one is sent when its details change', async () => {
   const { d, tx, calls } = appWith();
-  d.queue(JID, [{ ...tx, amount: 0 }]); await d.tick(); assert.equal(d.log()[0].status, 'skipped');
-  d.queue(JID, [tx]); await d.tick(); assert.equal(d.log()[0].status, 'sent'); assert.equal(posts(calls), 1);
+  d.queue(JID, [{ ...tx, amount: 0 }]); await d.tick(); assert.equal(d.log().items[0].status, 'skipped');
+  d.queue(JID, [tx]); await d.tick(); assert.equal(d.log().items[0].status, 'sent'); assert.equal(posts(calls), 1);
 });
 test('details that change while a record is being sent follow it', async () => {
   let hook = () => {}; const x = appWith({ fill: async (i) => { const h = hook; hook = () => {}; h(); return { send: true, reason: '', payload: { amount: i.tx.amount, party: '' } }; } });
@@ -189,29 +189,39 @@ test('a new record waits for more news first, and each piece of news starts the 
   at(4); d.queue(JID, [{ ...tx, party: 'ENOC' }]);                  // a second message, 4 minutes on
   await d.tick(at(6)); assert.equal(calls.length, 0);              // 6 minutes after the first, 2 after the second
   await d.tick(at(10)); assert.equal(posts(calls), 1);
-  assert.equal(d.log()[0].party, 'ENOC');                          // sent once, with the newest details
+  assert.equal(d.log().items[0].party, 'ENOC');                          // sent once, with the newest details
 });
 test('later details that say it is not for this app take out the untouched record', async () => {
   const { d, tx, calls, app, steps } = appWith();
   d.queue(JID, [tx]); await d.tick();
   d.queue(JID, [{ ...tx, amount: 0 }]); await d.tick();             // now the AI says: not for this app
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === 'http://app.test/api/drafts/9'));
-  const [x] = d.log();
+  const [x] = d.log().items;
   assert.equal(x.status, 'skipped'); assert.equal(x.remoteId, ''); assert.equal(x.removed, 9);
   assert.match(steps.at(-1)[2], /Removed #9/);
   d.queue(JID, [tx]); await d.tick();                               // and back: it belongs here after all
-  assert.equal(posts(calls), 2); assert.equal(d.log()[0].status, 'sent');
+  assert.equal(posts(calls), 2); assert.equal(d.log().items[0].status, 'sent');
 });
 test('a record a person changed, or posted, is never taken out', async () => {
   const touched = appWith();
   touched.d.queue(JID, [touched.tx]); await touched.d.tick(); touched.app.rec = { amount: 50, party: 'Fixed by hand' };
   touched.d.queue(JID, [{ ...touched.tx, amount: 0 }]); await touched.d.tick();
   assert.ok(!touched.calls.some((c) => c.method === 'DELETE'));
-  assert.equal(touched.d.log()[0].status, 'sent'); assert.match(touched.d.log()[0].error, /not for/);
+  assert.equal(touched.d.log().items[0].status, 'sent'); assert.match(touched.d.log().items[0].error, /not for/);
 
   const posted = appWith();
   posted.d.queue(JID, [posted.tx]); await posted.d.tick(); posted.app.gone = true;
   posted.d.queue(JID, [{ ...posted.tx, amount: 0 }]); await posted.d.tick();
   assert.ok(!posted.calls.some((c) => c.method === 'DELETE'));
-  assert.equal(posted.d.log()[0].remoteId, 9); assert.match(posted.d.log()[0].error, /not for/);
+  assert.equal(posted.d.log().items[0].remoteId, 9); assert.match(posted.d.log().items[0].error, /not for/);
+});
+
+test('the log comes a page at a time, newest first, without skipping rows saved in the same millisecond', () => {
+  const { d, data } = setup();
+  const rows = {}; for (let i = 0; i < 7; i++) rows['k' + i] = { key: 'k' + i, status: 'sent', at: 1000 + Math.floor(i / 2), tx: { amount: i } };
+  fs.writeFileSync(path.join(data, 'deliveries.json'), JSON.stringify(rows));
+  const seen = []; let page = d.log({ limit: 3 });
+  for (;;) { seen.push(...page.items.map((x) => x.key)); if (!page.next) break; page = d.log({ before: page.next, limit: 3 }); }
+  assert.deepEqual(seen, ['k6', 'k4', 'k5', 'k2', 'k3', 'k0', 'k1']);
+  assert.equal(d.log({ before: '999:zz' }).items.length, 0);
 });

@@ -579,8 +579,10 @@ const server = http.createServer(async (req, res) => {
       const D = replies.destinations;
       try {
         if (req.method === 'GET' && dest === 'destinations') {
+          const page = D.log({ before: url.searchParams.get('before') || '', limit: Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 30)) });
+          if (url.searchParams.has('before')) return json(res, 200, { log: page.items, next: page.next });   // "Show older": just the next page
           const names = readJSON(NAMES_FILE) || {};
-          return json(res, 200, { list: D.list(), log: D.log(), test: WA_OFF,
+          return json(res, 200, { list: D.list(), log: page.items, next: page.next, test: WA_OFF,
             groups: Object.entries(names).map(([jid, n]) => ({ jid, group: groupFolder(jid, n) })).sort((a, b) => a.group.localeCompare(b.group)) });
         }
         if (req.method !== 'POST' || req.headers['x-wa-action'] !== '1') return json(res, 405, { error: 'Use POST' });
