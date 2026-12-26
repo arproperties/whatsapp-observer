@@ -70,41 +70,50 @@
   /* ---------- the live view: one card per agent at work, side by side ---------- */
   .glass { background: rgba(16,13,34,.74); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--stroke); border-radius: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
   .live { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; } /* three to a row; two, then one, on smaller screens */
-  @media (max-width: 1100px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 700px) { .cards { grid-template-columns: 1fr; } }
+  /* ---- the stage: agents at work, big, with their whole pipeline ---- */
+  .stage { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap: 18px; align-items: start; }
+  .stage .journey .x { width: 34px; height: 34px; font-size: 17px; border-radius: 10px; flex: none; }
+  .stage .journey:has(.focus.live) { animation: onair 3.2s ease-in-out infinite; }
+  @keyframes onair { 0%, 100% { box-shadow: 0 0 0 1px rgba(244,114,182,.35), 0 0 60px -14px rgba(244,114,182,.55); } 50% { box-shadow: 0 0 0 1px rgba(167,139,250,.5), 0 0 90px -8px rgba(167,139,250,.6); } }
+  /* nobody at work: a quiet radar */
+  .calm { grid-column: 1 / -1; position: relative; min-height: 230px; border-radius: 24px; border: 1px dashed var(--stroke-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; overflow: hidden; text-align: center; padding: 28px 16px; background: radial-gradient(60% 80% at 50% 40%, rgba(167,139,250,.08), transparent 70%); }
+  .calm .radar { position: relative; width: 70px; height: 70px; display: grid; place-items: center; }
+  .calm .radar::before, .calm .radar::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(167,139,250,.55); animation: radar 3.2s ease-out infinite; }
+  .calm .radar::after { animation-delay: 1.6s; }
+  .calm .core { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--p2), var(--p1) 45%, var(--p3) 90%); box-shadow: 0 0 40px rgba(167,139,250,.7); animation: breathe 3s ease-in-out infinite; }
+  .calm b { display: block; font: 600 17px var(--display); } .calm span { color: var(--mute); font-size: 13px; }
+  @keyframes radar { from { scale: .6; opacity: .9; } to { scale: 3.2; opacity: 0; } }
+
+  /* ---- the crew: every other agent, floating ---- */
   #cardsearch { width: min(280px, 100%); min-height: 36px; padding: 6px 12px; margin-left: auto; }
-  /* every agent's card is compact and calm, so all of them fit on one screen: name and status, one line of chat, the pipeline */
-  .journey.mini { display: flex; flex-direction: column; cursor: pointer; transition: border-color .3s, background .3s; }
-  .journey.mini:hover { border-color: rgba(167,139,250,.38); }
-  .mini .focus { flex: 1; padding: 16px 18px 4px; gap: 10px; border-radius: 20px 20px 0 0; }
-  .mini .fhead { flex-wrap: nowrap; gap: 12px; min-height: 40px; }
-  .mini .focus .av { width: 40px; height: 40px; border-radius: 13px; font-size: 14px; }
-  .mini .fmeta { flex: 1 1 auto; gap: 1px; }
-  .mini .fmeta b { font-size: 15.5px; }
-  .mini .fmeta .label { display: none; }
-  .mini .fmeta .muted { font-size: 12px; }
-  .mini .state { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; padding: 4px 10px; font-size: 11.5px; }
-  .mini .focus.idle .state, .mini .state.quiet { background: none; border-color: transparent; color: var(--mute); padding-right: 0; }
-  .mini .acts { display: none; gap: 6px; flex: none; }
-  .mini .acts .btn { min-height: 30px; padding: 0 11px; font-size: 12.5px; border-radius: 9px; }
-  @media (hover: hover) { .journey.mini:is(:hover, :focus-within) .acts { display: flex; } .journey.mini:is(:hover, :focus-within) .state { display: none; } }
-  .mini .why { padding: 0; border: 0; gap: 0; }
-  .mini .why > p, .mini .chips, .mini .draft { display: none !important; }
-  .mini .bubble { display: flex; gap: 6px; min-width: 0; padding: 0; background: none; border: 0; border-radius: 0; font-size: 12.5px; }
-  .mini .bubble .who { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
-  .mini .bubble .who::after { content: ":"; }
-  .mini .bubble .tx { margin: 0; min-width: 0; flex: 1; color: #c9c5e8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mini .flow { padding: 8px 14px 14px; border-top: 0 !important; }
-  .mini .flow > .label { display: none; }
-  .mini .canvas { margin-top: 0; border-radius: 14px; background: rgba(6,5,15,.35); border-color: rgba(255,255,255,.035); }
-  .mini .nd .tx, .mini .nd em, .mini .bub, .mini .packet span { display: none; }
-  .mini .nd .box { border-radius: 11px; border-width: 1.5px; }
-  .mini .nd.now .box::before { border-radius: 12px; }
-  .mini .nd .badge, .mini .nd .cog { width: 15px; height: 15px; font-size: 8px; border-width: 2px; }
-  .mini .nd .badge { right: -5px; bottom: -5px; } .mini .nd .cog { left: -5px; bottom: -5px; opacity: 0; transition: opacity .2s; }
-  .journey.mini:hover .nd .cog { opacity: 1; }
-  .mini .nd .pl, .mini .nd .pr { width: 7px; height: 7px; margin-top: -3.5px; border-width: 1.5px; } .mini .nd .pl { left: -4px; } .mini .nd .pr { right: -4px; }
+  .dock { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 26px 10px; padding: 30px 18px 26px; border-radius: 28px; border: 1px solid var(--stroke); overflow: hidden;
+    background: radial-gradient(90% 120% at 50% 0%, rgba(167,139,250,.11), transparent 60%), radial-gradient(60% 80% at 90% 100%, rgba(56,189,248,.07), transparent 70%), rgba(12,10,28,.55); }
+  .dock::before { content: ""; position: absolute; inset: -60%; pointer-events: none; opacity: .16; animation: drift 70s linear infinite;
+    background: radial-gradient(circle, rgba(255,255,255,.9) 1px, transparent 1.6px) 0 0 / 90px 90px, radial-gradient(circle, rgba(244,114,182,.9) 1px, transparent 1.6px) 45px 30px / 130px 130px; }
+  @keyframes drift { to { translate: 90px 180px; } }
+  .dock > .muted { grid-column: 1 / -1; text-align: center; padding: 10px; }
+  .orb { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 4px 2px; border: 0; background: none; color: var(--txt); text-align: center; }
+  .orb .body { position: relative; width: 64px; height: 64px; animation: float var(--t, 6s) ease-in-out var(--d, 0s) infinite; }
+  .orb .face { position: absolute; inset: 0; border-radius: 21px; display: grid; place-items: center; overflow: hidden; font: 600 18px var(--display); color: #fff; letter-spacing: .02em;
+    background: linear-gradient(135deg, hsl(var(--h, 260) 72% 64%), hsl(calc(var(--h, 260) + 38) 78% 58%)); box-shadow: 0 16px 30px -12px hsl(var(--h, 260) 80% 60%), inset 0 1px 0 rgba(255,255,255,.35); transition: transform .4s cubic-bezier(.3,1.6,.5,1), box-shadow .4s, filter .4s; }
+  .orb .face::after { content: ""; position: absolute; inset: 0; background: linear-gradient(155deg, rgba(255,255,255,.4), transparent 42%); }
+  .orb .ring { position: absolute; inset: -6px; border-radius: 26px; padding: 2px; pointer-events: none; opacity: .95;
+    background: conic-gradient(from var(--spin), transparent 0 50%, hsl(var(--h, 260) 95% 72%) 78%, transparent 92%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: spin-ring 3.6s linear infinite; }
+  .orb .dot { position: absolute; right: -3px; top: -3px; width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid #0b0a18; background: #3a3560; }
+  .orb.on .dot { background: var(--ok); box-shadow: 0 0 8px rgba(74,222,128,.8); }
+  .orb.off .face { filter: saturate(.45) brightness(.72); } .orb.off .ring { display: none; }
+  .orb .shadow { width: 42px; height: 8px; margin-top: 1px; border-radius: 50%; background: rgba(0,0,0,.55); filter: blur(4px); animation: shade var(--t, 6s) ease-in-out var(--d, 0s) infinite; }
+  .orb b { max-width: 100%; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .orb small { max-width: 100%; margin-top: -6px; font-size: 11px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .orb:hover .face, .orb:focus-visible .face { transform: scale(1.12) rotate(-5deg); box-shadow: 0 22px 40px -12px hsl(var(--h, 260) 85% 60%), 0 0 0 4px rgba(255,255,255,.07); filter: none; }
+  .orb:hover b { color: #fff; }
+  .orb.ping .body::before { content: ""; position: absolute; inset: -4px; border-radius: 25px; border: 2px solid hsl(var(--h, 260) 95% 72%); animation: ping 1.3s ease-out 2; }
+  @keyframes float { 0%, 100% { translate: 0 0; rotate: -2.5deg; } 50% { translate: 0 -9px; rotate: 2.5deg; } }
+  @keyframes shade { 0%, 100% { scale: 1; opacity: .6; } 50% { scale: .68; opacity: .28; } }
+  @keyframes ping { from { scale: 1; opacity: .95; } to { scale: 1.55; opacity: 0; } }
+  /* the moves between the crew and the stage */
+  .spark { position: fixed; z-index: 60; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; pointer-events: none; background: hsl(var(--h, 320) 95% 74%); box-shadow: 0 0 12px hsl(var(--h, 320) 95% 66%); }
+  .flyback { position: fixed; z-index: 55; pointer-events: none; border-radius: 20px; border: 1px solid rgba(167,139,250,.5); background: rgba(36,24,64,.85); box-shadow: 0 30px 60px -20px rgba(167,139,250,.6); }
   .railhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 0 6px; }
   .raillist { position: relative; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin: 0 -4px; padding: 2px 4px; }
   .ag { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 1px 11px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 16px; border: 1px solid transparent; background: none; transition: background .3s, border-color .3s; }
@@ -198,6 +207,22 @@
   .bub span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .bub.in { background: rgba(37,33,64,.95); border: 1px solid var(--stroke-2); border-bottom-left-radius: 4px; } .bub.in i { color: #f9a8d4; }
   .bub.out { background: linear-gradient(135deg, rgba(22,58,44,.96), rgba(18,40,58,.96)); border: 1px solid rgba(74,222,128,.5); border-bottom-right-radius: 4px; } .bub.out i { color: #86efac; }
+  /* a narrow card: each label gets only the room up to the next node, and may wrap */
+  .canvas.tight .nd .tx { width: var(--gap); }
+  .canvas.tight .nd.up { flex-direction: column-reverse; justify-content: flex-end; }
+  .canvas.tight .nd.up .tx { position: absolute; bottom: calc(var(--s) + 12px); margin: 0; }
+  .canvas.tight .nd.up em { top: auto; bottom: -10px; }
+  .canvas.tight .bub, .canvas.tight .packet span { display: none; }
+  .canvas.tight .nd b { white-space: normal; line-height: 1.25; font-size: 12px; }
+  .canvas.tight .nd small { max-width: var(--gap); font-size: 10.5px; -webkit-line-clamp: 2; }
+  .canvas.v .nd { flex-direction: row; width: auto; align-items: center; text-align: left; gap: 16px; }
+  .canvas.v .nd .tx { margin: 0; align-items: flex-start; width: auto; }
+  .canvas.v .nd small { max-width: 220px; }
+  .canvas.v .nd .pl, .canvas.v .nd .pr { left: 50%; right: auto; margin: 0 0 0 -5px; top: auto; }
+  .canvas.v .nd .pl { top: -6px; } .canvas.v .nd .pr { bottom: -6px; }
+  .canvas.v .nd em, .canvas.v .packet span { display: none; }
+  .canvas.v .bub { display: none; }
+  .journey:not(:has(.canvas.v, .canvas.tight)) .brief { display: none; }
   @keyframes dash { to { stroke-dashoffset: -18; } }
   @keyframes spin-ring { to { --spin: 360deg; } }
   @keyframes sheen { from { background-position: 150% 0; } to { background-position: -100% 0; } }
@@ -360,11 +385,18 @@
 <main>
   <section class="live" aria-labelledby="maptitle">
     <div class="stagehead">
-      <h2 id="maptitle">Live <em>journeys</em></h2>
+      <h2 id="maptitle">On <em>stage</em></h2>
       <span class="muted" id="mapsub">Waiting for the first message</span>
+    </div>
+    <div class="stage" id="stage"></div>
+  </section>
+  <section class="live" aria-labelledby="docktitle">
+    <div class="stagehead">
+      <h2 id="docktitle">The <em>crew</em></h2>
+      <span class="muted" id="docksub"></span>
       <input class="field" id="cardsearch" type="search" placeholder="Find an agent or group" aria-label="Find an agent or group">
     </div>
-    <div class="cards" id="cards"></div>
+    <div class="dock" id="dock"></div>
   </section>
 
   <div class="pop glass" id="pausepop" hidden role="dialog" aria-labelledby="poptitle">
@@ -379,9 +411,9 @@
   </div>
 </main>
 
-<!-- one agent's card: what it is doing, and its pipeline. drawCards() makes one per agent on stage. -->
+<!-- one agent's card on the stage: what it is doing, and its pipeline. drawStage() makes one per agent on stage. -->
 <template id="cardtpl">
-  <div class="journey glass mini">
+  <div class="journey glass">
     <div class="focus idle" data-k="focus" aria-live="polite">
       <div class="fhead">
         <div class="av" data-k="av">·</div>
@@ -391,6 +423,7 @@
           <button class="btn small" data-k="open" type="button">Open group</button>
           <button class="btn small primary" data-k="answer" type="button">Answer yourself</button>
         </div>
+        <button class="x" data-k="close" type="button" aria-label="Back to the crew" title="Back to the crew" hidden>×</button>
       </div>
       <div class="why" data-k="why" hidden>
         <p><b data-k="whytitle"></b> <span data-k="whytext"></span></p>
@@ -841,26 +874,27 @@ const STAGE = (j) => !j || j.outcome !== 'pending' ? '' : j.steps.reply ? 'Writi
 const endOf = (j) => Math.max(...STEP.map((k) => (j.steps[k] && j.steps[k].at) || 0), j.repliedAt || 0, j.at);
 const isLive = (j) => j && j.outcome === 'pending';
 
-// Every agent is on stage, one card each: working now first, then AI on, then the group with the newest message.
-function onStage() {
-  const last = latestIn(), q = $('cardsearch').value.trim().toLowerCase();
-  const byGroup = new Map(agents.filter((a) => a.jid).map((a) => [a.group, a]));
+// Every agent, one row each, with its newest journey.
+function roster() {
+  const last = latestIn(), byGroup = new Map(agents.filter((a) => a.jid).map((a) => [a.group, a]));
   const order = new Map(groups.map((g, i) => [g.group, i]));
-  const all = [...new Set([...byGroup.keys(), ...groups.map((g) => g.group), ...last.keys()])]
-    .map((group) => ({ group, a: byGroup.get(group) || null, j: last.get(group) || null }));
-  const list = all.filter((r) => !q || `${r.a?.name || ''} ${r.group}`.toLowerCase().includes(q))
-    .sort((x, y) => (!!isLive(y.j) - !!isLive(x.j)) || (!!y.a?.on - !!x.a?.on) || ((order.get(x.group) ?? 1e9) - (order.get(y.group) ?? 1e9)) || ((y.j?.at || 0) - (x.j?.at || 0)));
-  return { all, list };
+  return [...new Set([...byGroup.keys(), ...groups.map((g) => g.group), ...last.keys()])]
+    .map((group) => ({ group, a: byGroup.get(group) || null, j: last.get(group) || null }))
+    .sort((x, y) => (!!y.a?.on - !!x.a?.on) || ((order.get(x.group) ?? 1e9) - (order.get(y.group) ?? 1e9)) || ((y.j?.at || 0) - (x.j?.at || 0)));
 }
-const cards = new Map(); // group ('' for the empty "standing by" card) -> card
+// On stage: agents at work, then for a little while after they finish (so the result can be read), and any agent you clicked.
+// Messages the AI never worked on (AI off, small talk, a person writing) don't bring an agent up.
+const STAY_MS = 25000, QUIET_OUT = ['logged', 'skipped', 'person'], pinned = new Set();
+const staged = (r, now) => isLive(r.j) || pinned.has(r.group) || (!!r.j && !QUIET_OUT.includes(r.j.outcome) && now - endOf(r.j) < STAY_MS);
+
+const cards = new Map(), orbEls = new Map(); // group -> its card on the stage / its orb in the crew
 function makeCard() {
   const root = $('cardtpl').content.firstElementChild.cloneNode(true), q = {};
   root.querySelectorAll('[data-k]').forEach((e) => { q[e.dataset.k] = e; });
   const c = { root, q, j: null, lay: null, pk: { wire: -1, raf: 0 } };
   q.open.onclick = () => c.group && pick(c.group);
-  // a click anywhere on the card opens its group, except on the buttons, the editable steps and the pause box
-  root.onclick = (e) => { if (c.group && groups.some((x) => x.group === c.group) && !e.target.closest('button, .nd.edit, .pop')) pick(c.group); };
   q.answer.onclick = () => c.group && pick(c.group, true);
+  q.close.onclick = () => { pinned.delete(c.group); drawCards(); };
   root.addEventListener('mouseenter', () => { const l = root.querySelector('.flow > .label'); if (l) window.fx?.scramble(l, 500); });
   c.ro = new ResizeObserver(() => { const W = q.canvas.clientWidth; if (!c.lay || Math.abs(W - c.lay.W) > 2) layoutFlow(c); });
   c.ro.observe(q.canvas);
@@ -872,29 +906,126 @@ function dropCard(key, c) {
   c.ro.disconnect(); cancelAnimationFrame(c.pk.raf); c.pk.wire = -1;
   cards.delete(key); c.root.remove();
 }
+const box = (e) => (e && e.isConnected ? e.getBoundingClientRect() : null);
+function glide(e, was) { // FLIP: from where it was to where it is now
+  const now = e.getBoundingClientRect();
+  if (!REDUCE() && was && (Math.abs(was.left - now.left) > 1 || Math.abs(was.top - now.top) > 1))
+    e.animate([{ translate: `${was.left - now.left}px ${was.top - now.top}px` }, { translate: '0 0' }], { duration: 700, easing: EASE });
+}
+function burst(r, h, n = 16) { // sparks fly out from the middle of a box
+  if (REDUCE() || !r) return;
+  const x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 60);
+  for (let i = 0; i < n; i++) {
+    const d = el('i', { className: 'spark' }), ang = (i / n) * Math.PI * 2 + Math.random() * .4, far = 60 + Math.random() * 90;
+    d.style.cssText = `left:${x}px;top:${y}px;--h:${h + Math.random() * 60 - 30}`;
+    document.body.append(d);
+    d.animate([{ translate: '0 0', scale: 1, opacity: 1 }, { translate: `${Math.cos(ang) * far}px ${Math.sin(ang) * far}px`, scale: .2, opacity: 0 }], { duration: 700 + Math.random() * 400, easing: 'cubic-bezier(.1,.8,.3,1)' }).finished.then(() => d.remove());
+  }
+}
+// An agent starts working: its card leaps up out of its orb, overshoots a little and lands with sparks.
+function leap(e, from, h) {
+  const to = e.getBoundingClientRect();
+  if (REDUCE() || !from || !to.width) { window.fx?.reveal(e); return; }
+  const dx = from.left + from.width / 2 - (to.left + to.width / 2), dy = from.top + from.height / 2 - (to.top + to.height / 2);
+  e.animate([
+    { transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width})`, opacity: .3, filter: 'blur(8px)' },
+    { offset: .45, transform: `translate(${dx * .45}px, ${dy * .45 - 90}px) scale(.55) rotate(-3deg)`, opacity: .95, filter: 'blur(2px)' },
+    { offset: .8, transform: 'translate(0, 6px) scale(1.02)', opacity: 1, filter: 'blur(0)' },
+    { transform: 'none', opacity: 1 },
+  ], { duration: 1000, easing: 'cubic-bezier(.3,.9,.4,1)' });
+  setTimeout(() => burst(box(e), h, 22), 780);
+}
+// Its work is done: the card shrinks back down into the crew, and its orb pops out.
+function homecoming(orb, from, h) {
+  const to = orb.getBoundingClientRect();
+  if (REDUCE() || !from || !to.width) return;
+  const g = el('div', { className: 'flyback' });
+  Object.assign(g.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px' });
+  document.body.append(g);
+  const face = orb.querySelector('.body').getBoundingClientRect();
+  g.animate([
+    { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px', opacity: .9, borderRadius: '24px' },
+    { left: face.left + 'px', top: face.top + 'px', width: face.width + 'px', height: face.height + 'px', opacity: .2, borderRadius: '21px' },
+  ], { duration: 750, easing: 'cubic-bezier(.6,0,.3,1)' }).finished.then(() => { g.remove(); burst(face, h, 12); });
+  orb.animate([{ scale: .2, opacity: 0 }, { offset: .7, scale: .2, opacity: 0 }, { offset: .88, scale: 1.25, opacity: 1 }, { scale: 1, opacity: 1 }], { duration: 1050, easing: 'ease-out' });
+}
+
 function drawCards() {
-  const { all, list } = onStage(), box = $('cards'), nLive = all.filter((r) => isLive(r.j)).length, nOn = all.filter((r) => r.a?.on).length;
-  $('mapsub').textContent = !all.length ? (linked ? 'Agents appear here once the groups load' : 'Link WhatsApp to start')
-    : `${nLive ? `${nLive} working now` : 'Nobody working now'} · ${all.length} agent${all.length > 1 ? 's' : ''}, ${nOn} with AI on`;
-  if (all.length && !list.length) { for (const [k, c] of [...cards]) dropCard(k, c); box.replaceChildren(el('p', { className: 'empty', textContent: 'No agent matches.' })); return; }
-  const want = (list.length ? list : [{ group: '', a: null, j: null }]).map((r) => {
+  const now = Date.now(), all = roster(), q = $('cardsearch').value.trim().toLowerCase();
+  for (const g of pinned) if (!all.some((r) => r.group === g)) pinned.delete(g);
+  const up = all.filter((r) => staged(r, now)).sort((x, y) => (!!isLive(y.j) - !!isLive(x.j)) || ((y.j?.at || 0) - (x.j?.at || 0)));
+  const down = all.filter((r) => !staged(r, now) && (!q || `${r.a?.name || ''} ${r.group}`.toLowerCase().includes(q)));
+  const nLive = up.filter((r) => isLive(r.j)).length;
+  $('mapsub').textContent = nLive ? `${nLive} agent${nLive > 1 ? 's' : ''} working now` : up.length ? 'Just finished' : linked ? 'Nobody is working · the next message wakes an agent up' : 'Link WhatsApp to start';
+  $('docksub').textContent = all.length ? `${all.length} agent${all.length > 1 ? 's' : ''} · ${all.filter((r) => r.a?.on).length} with AI on · click one to see its last journey` : '';
+  // where everything is before it moves
+  const fromOrb = new Map(up.map((r) => [r.group, box(orbEls.get(r.group)?.querySelector('.body'))]));
+  const fromCard = new Map(down.map((r) => [r.group, box(cards.get(r.group)?.root)]));
+  const wasCard = new Map([...cards].map(([k, c]) => [k, box(c.root)])), wasOrb = new Map([...orbEls].map(([k, e]) => [k, box(e)]));
+  drawStage(up, fromOrb, wasCard);
+  drawDock(down, fromCard, wasOrb, all.length);
+}
+
+let calm = null;
+function drawStage(up, fromOrb, was) {
+  const st = $('stage');
+  const want = up.map((r) => {
     let c = cards.get(r.group);
     if (!c) { c = makeCard(); c.fresh = true; cards.set(r.group, c); }
-    Object.assign(c, { group: r.group || null, agent: r.a, j: r.j });
+    Object.assign(c, { group: r.group, agent: r.a, j: r.j, pin: pinned.has(r.group) && !isLive(r.j) });
     return c;
   });
   for (const [k, c] of [...cards]) if (!want.includes(c)) dropCard(k, c);
-  if (box.querySelector(':scope > .empty')) box.replaceChildren();
-  // FLIP: remember where each card was, put them in order, then glide them to their new places
-  const before = new Map(want.filter((c) => !c.fresh).map((c) => [c, c.root.getBoundingClientRect()]));
-  if (want.some((c, i) => box.children[i] !== c.root) || box.children.length !== want.length) box.replaceChildren(...want.map((c) => c.root));
+  if (!calm) calm = el('div', { className: 'calm' }, [el('div', { className: 'radar' }, [el('div', { className: 'core' })]),
+    el('div', {}, [el('b', { textContent: 'All agents are floating' }), el('span', { textContent: 'When a message comes in, its agent jumps up here and you can watch it work.' })])]);
+  const kids = want.length ? want.map((c) => c.root) : [calm];
+  if (kids.some((e, i) => st.children[i] !== e) || st.children.length !== kids.length) st.replaceChildren(...kids);
   for (const c of want) {
     drawCard(c);
-    if (c.fresh) { c.fresh = false; window.fx?.reveal(c.root); continue; }
-    const was = before.get(c), now = c.root.getBoundingClientRect();
-    if (!REDUCE() && was && (Math.abs(was.left - now.left) > 1 || Math.abs(was.top - now.top) > 1))
-      c.root.animate([{ translate: `${was.left - now.left}px ${was.top - now.top}px` }, { translate: '0 0' }], { duration: 650, easing: EASE });
+    if (c.fresh) { c.fresh = false; leap(c.root, fromOrb.get(c.group), hue(c.agent?.name || c.group)); }
+    else glide(c.root, was.get(c.group));
   }
+}
+
+let docked = false;
+function makeOrb(group) {
+  const b = el('button', { type: 'button', className: 'orb' });
+  b.innerHTML = '<span class="body"><span class="ring"></span><span class="face"></span><i class="dot"></i></span><span class="shadow"></span><b></b><small></small>';
+  b.style.setProperty('--t', (5 + Math.random() * 3).toFixed(2) + 's'); b.style.setProperty('--d', (-Math.random() * 8).toFixed(2) + 's');
+  b.onclick = () => { pinned.add(group); drawCards(); };
+  return b;
+}
+function paintOrb(b, r) {
+  const name = r.a?.name || r.group, j = r.j;
+  b.className = 'orb ' + (r.a?.on ? 'on' : 'off') + (b.classList.contains('ping') ? ' ping' : '');
+  b.style.setProperty('--h', hue(name));
+  b.querySelector('.face').textContent = initials(name);
+  b.querySelector('b').textContent = name;
+  b.querySelector('small').textContent = j ? `${OUT[j.outcome] || j.outcome} · ${dayOf(j.at) === dayOf(Date.now()) ? clock(j.at, false) : when(j.at)}` : r.a?.on ? 'Listening' : 'AI off';
+  b.title = `${name}${name !== r.group ? ' · ' + r.group : ''}${j ? `\n${j.name || 'Someone'}: ${textOf(j)}` : ''}\nClick to see its last journey`;
+  b.setAttribute('aria-label', `${name}: ${b.querySelector('small').textContent}. Show its last journey`);
+  // something new happened in this group (without the AI working): a ripple
+  if (b.lastId && j && j.id !== b.lastId) { b.classList.remove('ping'); void b.offsetWidth; b.classList.add('ping'); setTimeout(() => b.classList.remove('ping'), 2700); }
+  b.lastId = j?.id || b.lastId;
+}
+function drawDock(down, fromCard, was, total) {
+  const dk = $('dock');
+  const want = down.map((r) => {
+    let e = orbEls.get(r.group); const fresh = !e;
+    if (!e) { e = makeOrb(r.group); orbEls.set(r.group, e); }
+    paintOrb(e, r);
+    return { e, fresh, r };
+  });
+  for (const [k, e] of [...orbEls]) if (!want.some((w) => w.e === e)) { orbEls.delete(k); e.remove(); }
+  if (!want.length) { dk.replaceChildren(el('p', { className: 'muted', textContent: !total ? (linked ? 'The agents appear here once the groups load.' : 'Link WhatsApp to see your agents.') : $('cardsearch').value.trim() ? 'No agent matches.' : 'Everyone is on stage.' })); return; }
+  if (want.some((w, i) => dk.children[i] !== w.e) || dk.children.length !== want.length) dk.replaceChildren(...want.map((w) => w.e));
+  want.forEach(({ e, fresh, r }, i) => {
+    if (!fresh) return glide(e, was.get(r.group));
+    const from = fromCard.get(r.group);
+    if (from) homecoming(e, from, hue(r.a?.name || r.group));
+    else if (!REDUCE()) e.animate([{ scale: .3, opacity: 0, translate: '0 20px' }, { offset: .7, scale: 1.12, opacity: 1 }, { scale: 1, translate: '0 0' }], { duration: 650, delay: docked ? 0 : i * 45, easing: 'ease-out', fill: 'backwards' });
+  });
+  docked = true;
 }
 
 // line icons, 24x24
@@ -926,12 +1057,17 @@ const BADGE = { done: '✓', skip: '–', fail: '!', person: '•' };
 function layoutFlow(c) {
   const cv = c.q.canvas, W = cv.clientWidth;
   if (!W) return;
-  const s = W < 340 ? 28 : 34, ZIG = [0, -9, 0, 9, 0, -9, 0, 9], last = NODES.length - 1;
-  const pts = NODES.map((_, i) => ({ x: 18 + s / 2 + i * (W - 36 - s) / last, y: 40 + ZIG[i] }));
-  cv.style.height = '80px';
-  c.lay = { W, s, pts };
+  // wide: a zigzag with every label under its step; narrower: every other label goes above, so each gets twice the room; a phone: top to bottom
+  const v = W < 440, s = v ? 50 : W < 900 ? 54 : 68, last = NODES.length - 1, gap = v ? 0 : (W - 80 - s) / last, tight = !v && gap < 150;
+  const ZIG = tight ? [0, -14, 0, -14, 0, -14, 0, -14] : [0, -24, 0, 24, 0, -24, 0, 24];
+  const pts = NODES.map((_, i) => (v ? { x: 40, y: 40 + i * 86 } : { x: 40 + s / 2 + i * (W - 80 - s) / last, y: (tight ? 128 : 142) + ZIG[i] }));
+  cv.classList.toggle('v', v); cv.classList.toggle('tight', tight);
+  cv.style.setProperty('--gap', Math.floor(Math.min(150, (tight ? 2 : 1) * gap - 8)) + 'px');
+  cv.style.height = (v ? 40 + last * 86 + 50 : tight ? 222 : 284) + 'px';
+  c.lay = { v, W, s, pts };
   c.q.nodes.replaceChildren(...NODES.map(([, ic], i) => {
     const n = el('div', { className: 'nd wait' });
+    n.dataset.up = tight && i % 2 ? '1' : '';
     n.style.setProperty('--s', s + 'px');
     n.style.left = pts[i].x - s / 2 + 'px'; n.style.top = pts[i].y - s / 2 + 'px';
     n.innerHTML = `<div class="box">${svgIcon(ic)}<i class="pl"></i><i class="pr"></i><span class="badge"></span><em></em></div><div class="tx"><b></b><small></small></div>`;
@@ -948,6 +1084,7 @@ function layoutFlow(c) {
   }));
   c.q.wires.innerHTML = pts.slice(1).map((b, i) => {
     const a = pts[i];
+    if (v) return `<path class="w" d="M${a.x} ${a.y + s / 2 + 6} L${b.x} ${b.y - s / 2 - 6}"/>`;
     const x1 = a.x + s / 2 + 6, x2 = b.x - s / 2 - 6, m = (x1 + x2) / 2;
     return `<path class="w" d="M${x1} ${a.y} C${m} ${a.y}, ${m} ${b.y}, ${x2} ${b.y}"/>`;
   }).join('');
@@ -967,7 +1104,7 @@ function paintFlow(c) {
     const x = st[i], person = x && x.s === 'skip' && ['person', 'stood-down'].includes(j.outcome);
     const cls = x ? (person ? 'person' : x.s) : ended ? 'off' : 'wait';
     const n = nds[i];
-    n.className = 'nd ' + cls + (i === PAUSE_NODE || i === OUT_NODE ? ' edit' : '');
+    n.className = 'nd ' + cls + (i === PAUSE_NODE || i === OUT_NODE ? ' edit' : '') + (n.dataset.up ? ' up' : '');
     n.querySelector('b').textContent = title;
     let note = x && x.note ? x.note : idle;
     let time = x && j && x.at ? (i < 2 ? clock(j.at, false) : x.at - j.at >= 100 ? '+' + ((x.at - j.at) / 1000).toFixed(1) + ' s' : '') : '';
@@ -1092,18 +1229,17 @@ function ride(c, w) {
 // The top of a card: the agent, what it is doing, and why.
 function drawCard(c) {
   const j = c.j, q = c.q, live = isLive(j), g = c.group, a = c.agent, name = a?.name || g || '';
-  q.focus.className = 'focus' + (g ? '' : ' idle') + (live ? ' live' : '');
-  const av = g ? avatar(name) : el('div', { className: 'av', textContent: '·' });
-  av.dataset.k = 'av'; q.av.replaceWith(av); q.av = av;
-  q.label.textContent = live ? 'Awake · working now' : j ? 'Last journey' : g ? 'No recent activity' : 'Standing by';
-  q.name.textContent = g ? name : 'No agents yet';
-  const today = j && dayOf(j.at) === dayOf(Date.now()), secs = j ? Math.round((endOf(j) - j.at) / 1000) : 0;
-  const at = !j ? 'nothing yet' : (today ? clock(j.at, false) : when(j.at)) + (secs > 1 ? ` · ${secs < 90 ? secs + ' s' : Math.round(secs / 60) + ' min'}` : '');
-  q.group.textContent = g ? [name !== g ? g : '', a?.on ? 'AI on' : 'AI off', at].filter(Boolean).join(' · ') : linked ? 'Every group\'s agent shows here once the groups load.' : 'Link WhatsApp to start.';
+  q.focus.className = 'focus' + (live ? ' live' : '');
+  const av = avatar(name); av.dataset.k = 'av'; q.av.replaceWith(av); q.av = av;
+  q.label.textContent = live ? 'Awake · working now' : c.pin ? (j ? 'Last journey' : 'No recent activity') : 'Just finished · floating back soon';
+  q.name.textContent = name;
+  q.group.textContent = `${name !== g ? 'Group · ' + g + ' · ' : ''}${a?.on ? 'AI replies on' : 'AI replies off'}`;
   q.state.textContent = live ? STAGE(j) : j ? OUT[j.outcome] || j.outcome : a?.on ? 'Listening' : 'AI off';
-  q.state.classList.toggle('quiet', !live && (!j || ['logged', 'skipped', 'person'].includes(j.outcome)));
-  q.time.hidden = true;
-  q.acts.hidden = !g;
+  const end = j ? endOf(j) : 0, today = j && dayOf(j.at) === dayOf(Date.now());
+  q.time.textContent = !j ? '' : (today ? clock(j.at) : when(j.at)) + (end > j.at + 999 ? ' → ' + clock(end) + ' · ' + Math.round((end - j.at) / 1000) + ' s' : '');
+  q.time.hidden = !j;
+  q.acts.hidden = false;
+  q.close.hidden = !c.pin;
   q.open.disabled = q.answer.disabled = !groups.some((x) => x.group === g);
   paintFlow(c);
   drawWhy(c);
@@ -1135,16 +1271,15 @@ function why(j) {
 function drawWhy(c) {
   const j = c.j, q = c.q;
   q.why.hidden = !j;
-  if (!j) { q.focus.title = ''; return; }
+  if (!j) return;
   const [title, text, chips] = why(j);
-  q.focus.title = `${title}. ${text}`; // the reason, on hover
   q.whytitle.textContent = title + '.'; q.whytext.textContent = text;
   q.whychips.replaceChildren(...chips.map(([t, k]) => el('span', { className: 'chip ' + k, textContent: t, title: t })));
-  // the message, and the reply (or what it would have said): two lines each, the full text on hover
-  const sent = j.outcome === 'replied', out = sent ? j.reply : j.draft;
-  q.whymsg.hidden = false; q.whymsg.title = textOf(j);
+  // the pipeline below already shows short messages and replies: repeat them here only when they are cut off there, or on a narrow card, where it has no bubbles (.brief)
+  const cut = (t) => t.length > 60 || t.includes('\n'), sent = j.outcome === 'replied', out = sent ? j.reply : j.draft;
+  q.whymsg.hidden = false; q.whymsg.classList.toggle('brief', !cut(textOf(j)));
   q.whowho.textContent = j.name || 'Unknown'; q.whotx.textContent = textOf(j);
-  q.whydraft.hidden = !out; q.whydraft.title = out || '';
+  q.whydraft.hidden = !out; q.whydraft.classList.toggle('brief', !!sent && !cut(out || ''));
   q.whydraft.classList.toggle('sent', sent);
   q.whydraft.textContent = out ? (sent ? 'Reply sent: ' : 'What it would have said: ') + out : '';
 }
@@ -1513,7 +1648,7 @@ $('testform').onsubmit = async (e) => {
 };
 loadDest().catch(() => {});
 
-window.fx?.revealAll([document.querySelector('header'), document.querySelector('.stagehead')].filter(Boolean), 90);
+window.fx?.revealAll([document.querySelector('header'), ...document.querySelectorAll('.stagehead')], 90);
 // AI on/off can change in another tab: refresh the agents now and then
 setInterval(() => { if (!document.hidden) loadAgents().catch(() => {}); }, 30000);
 setTimeout(() => document.querySelectorAll('.label:not([id])').forEach((l, i) => setTimeout(() => window.fx?.scramble(l), i * 120)), 500);
