@@ -67,10 +67,10 @@
   .row2 { display: flex; flex-wrap: wrap; gap: 18px; }
   .row2 > * { min-width: 0; }
 
-  /* ---------- the live view: agents on the left, the active one's pipeline in the middle ---------- */
+  /* ---------- the live view: one card per agent at work, side by side ---------- */
   .glass { background: rgba(16,13,34,.74); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--stroke); border-radius: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
-  .flowview { display: grid; grid-template-columns: clamp(250px, 21vw, 300px) minmax(0, 1fr); gap: 18px; align-items: start; }
-  .rail { position: sticky; top: 84px; max-height: calc(100vh - 104px); display: flex; flex-direction: column; gap: 10px; padding: 16px 12px 12px; }
+  .live { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 640px), 1fr)); gap: 18px; align-items: start; }
   .railhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 0 6px; }
   .raillist { position: relative; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin: 0 -4px; padding: 2px 4px; }
   .ag { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 1px 11px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 16px; border: 1px solid transparent; background: none; transition: background .3s, border-color .3s; }
@@ -88,11 +88,11 @@
     background: linear-gradient(135deg, hsl(var(--h, 260) 72% 64%), hsl(calc(var(--h, 260) + 38) 78% 58%)); box-shadow: 0 8px 20px -10px hsl(var(--h, 260) 80% 60%); }
   .ghost { position: fixed; z-index: 50; margin: 0; pointer-events: none; overflow: hidden; background: rgba(36,24,64,.92); border-color: rgba(244,114,182,.6); box-shadow: 0 30px 60px -20px rgba(244,114,182,.55); }
 
-  .stage { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .stagehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 2px 4px 0; }
   .stagehead h2 { margin: 0; font: 600 22px var(--display); }
   /* one card: the last journey on top, the pipeline under it */
-  .journey { position: relative; z-index: 5; padding: 0; transition: border-color .5s; } /* the pause editor can hang over the page below */
+  .journey { position: relative; z-index: 5; min-width: 0; padding: 0; transition: border-color .5s; } /* the pause editor can hang over the page below */
+  .journey:has(.pop:not([hidden])) { z-index: 6; }
   .journey:has(.focus.live) { border-color: rgba(244,114,182,.55) !important; }
   .journey .flow { border-top: 1px solid var(--stroke); }
   .focus { position: relative; overflow: hidden; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; transition: border-color .5s, box-shadow .5s; }
@@ -102,6 +102,7 @@
   .fmeta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 200px; }
   .fmeta b { font: 600 21px/1.25 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fmeta .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fmeta .mono { font-size: 12px; }
   .state { padding: 6px 13px; border-radius: 999px; font-size: 12px; background: var(--glass); border: 1px solid var(--stroke); color: #c9c5e8; white-space: nowrap; }
   .focus.live { border-color: rgba(244,114,182,.55) !important; }
   .focus.live .state { background: rgba(244,114,182,.14); border-color: rgba(244,114,182,.4); color: #f9a8d4; }
@@ -127,7 +128,7 @@
   .seg button.on { border-color: transparent; color: #fff; background: linear-gradient(135deg, var(--p1), var(--p2)); box-shadow: 0 8px 20px -8px rgba(244,114,182,.7); }
   .canvas { position: relative; margin-top: 10px; height: 260px; border-radius: 18px; overflow: hidden; border: 1px solid rgba(255,255,255,.05);
     background: radial-gradient(circle at 1px 1px, rgba(167,139,250,.24) 1px, transparent 1.6px) 0 0 / 22px 22px, radial-gradient(70% 90% at 50% 45%, rgba(167,139,250,.09), transparent 70%), rgba(6,5,15,.55); }
-  #wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .w { fill: none; stroke: rgba(154,149,189,.26); stroke-width: 2.5; stroke-linecap: round; transition: stroke .5s; }
   .w.done { stroke: rgba(74,222,128,.75); filter: drop-shadow(0 0 4px rgba(74,222,128,.55)); }
   .w.cut { stroke: rgba(154,149,189,.5); stroke-dasharray: 4 7; }
@@ -146,6 +147,10 @@
   .nd .tx { display: flex; flex-direction: column; align-items: center; margin-top: 12px; width: 140px; }
   .nd b { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
   .nd small { font-size: 11px; color: var(--mute); line-height: 1.3; margin-top: 2px; max-width: 128px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  /* a narrow card: each label gets only the room up to the next node, and may wrap */
+  .canvas.tight .nd .tx { width: var(--gap); }
+  .canvas.tight .nd b { white-space: normal; line-height: 1.25; font-size: 12px; }
+  .canvas.tight .nd small { max-width: var(--gap); font-size: 10.5px; -webkit-line-clamp: 2; }
   .nd.done .box { border-color: rgba(74,222,128,.75); color: #bbf7d0; box-shadow: 0 0 0 5px rgba(74,222,128,.07), 0 16px 34px -14px rgba(74,222,128,.55); }
   .nd.done .badge { display: grid; background: var(--ok); } .nd.done .pl, .nd.done .pr { border-color: rgba(74,222,128,.8); }
   .nd.now .box { color: #fff; border-color: transparent; scale: 1.12; background: linear-gradient(160deg, #3f1f52, #1b1036); box-shadow: 0 0 0 6px rgba(244,114,182,.12), 0 0 46px rgba(244,114,182,.55); }
@@ -173,10 +178,6 @@
   @keyframes dash { to { stroke-dashoffset: -18; } }
   @keyframes spin-ring { to { --spin: 360deg; } }
   @keyframes sheen { from { background-position: 150% 0; } to { background-position: -100% 0; } }
-  @media (max-width: 1100px) {
-    .flowview { grid-template-columns: 1fr; }
-    .rail { position: static; max-height: 330px; }
-  }
 
   /* ---------- why ---------- */
   .why { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--stroke); }
@@ -191,7 +192,7 @@
   .bubble .who span { color: var(--mute); font-weight: 400; }
   .bubble .tx { margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
   .draft { border-left: 0; padding: 12px 15px; border-radius: 14px; background: rgba(244,114,182,.07); border: 1px dashed rgba(244,114,182,.35); white-space: pre-wrap; word-break: break-word; font-size: 13px; }
-  .stage:not(:has(.canvas.v)) .brief { display: none; }
+  .journey:not(:has(.canvas.v)) .brief { display: none; }
   .draft.sent { background: rgba(74,222,128,.07); border: 1px solid rgba(74,222,128,.35); }
 
   .empty { color: var(--mute); padding: 30px; text-align: center; border: 1px dashed var(--stroke-2); border-radius: 16px; }
@@ -334,59 +335,55 @@
 </header>
 
 <main>
-  <section class="flowview" aria-labelledby="maptitle">
-    <aside class="rail glass" aria-label="Your agents">
-      <div class="railhead"><span class="label">Your agents</span><span class="muted mono" id="railcount"></span></div>
-      <input class="field" id="railsearch" type="search" placeholder="Find an agent or group" aria-label="Find an agent or group">
-      <div class="raillist" id="rail"><p class="muted" style="padding:8px">Loading agents…</p></div>
-    </aside>
-    <div class="stage">
-      <div class="stagehead">
-        <h2 id="maptitle">Live <em>journey</em></h2>
-        <span class="muted" id="mapsub">Waiting for the first message</span>
-        <span class="mono muted" id="maptime"></span>
-        <button class="btn small" id="golive" type="button" hidden>Back to live</button>
-      </div>
-      <div class="journey glass" id="journey">
-      <div class="focus idle" id="focus" aria-live="polite">
-        <div class="fhead">
-          <div class="av" id="focusav">·</div>
-          <div class="fmeta"><span class="label" id="focuslabel">Standing by</span><b id="focusname">No agent is working</b><span class="muted" id="focusgroup">When a message arrives in a group, its agent comes here.</span></div>
-          <span class="state" id="focusstate">Idle</span>
-          <div class="line" id="whyacts" hidden>
-            <button class="btn small" id="opengroup" type="button">Open group</button>
-            <button class="btn small primary" id="answer" type="button">Answer yourself</button>
-          </div>
-        </div>
-        <div class="why" id="why" hidden>
-          <p><b id="whytitle"></b> <span id="whytext"></span></p>
-          <div class="chips" id="whychips"></div>
-          <div class="bubble" id="whymsg" hidden><div class="who" id="whowho"></div><div class="tx" id="whotx"></div></div>
-          <div class="draft" id="whydraft" hidden></div>
-        </div>
-      </div>
-      <div class="flow"><span class="label">The pipeline</span>
-        <div class="canvas" id="canvas"><svg id="wires" aria-hidden="true"></svg><div id="nodes"></div>
-          <div class="bub in" id="inbub" hidden><i id="inwho"></i><span id="intx"></span></div>
-          <div class="bub out" id="outbub" hidden><i>Reply sent</i><span id="outtx"></span></div>
-          <div class="packet" id="packet" hidden aria-hidden="true"><span id="packettx"></span></div>
-        </div>
-        <div class="pop glass" id="pausepop" hidden role="dialog" aria-labelledby="poptitle">
-          <div class="pophead"><b id="poptitle">Pause</b><span class="muted" id="popgroup"></span><button class="x" id="popclose" type="button" aria-label="Close">×</button></div>
-          <span class="h">Wait for quiet</span>
-          <p class="muted">The AI waits until the chat has been quiet this long, so a burst of messages is read together.</p>
-          <div class="seg" id="segquiet" role="group" aria-label="Wait for quiet"></div>
-          <span class="h">Give a person first</span>
-          <p class="muted">The AI holds back this long. If you or someone else answers meanwhile, it sees the answer and stays quiet.</p>
-          <div class="seg" id="seghead" role="group" aria-label="Give a person first"></div>
-          <span class="muted" id="popstatus" role="status"></span>
-        </div>
-      </div>
-      </div>
+  <section class="live" aria-labelledby="maptitle">
+    <div class="stagehead">
+      <h2 id="maptitle">Live <em>journeys</em></h2>
+      <span class="muted" id="mapsub">Waiting for the first message</span>
     </div>
+    <div class="cards" id="cards"></div>
   </section>
 
+  <div class="pop glass" id="pausepop" hidden role="dialog" aria-labelledby="poptitle">
+    <div class="pophead"><b id="poptitle">Pause</b><span class="muted" id="popgroup"></span><button class="x" id="popclose" type="button" aria-label="Close">×</button></div>
+    <span class="h">Wait for quiet</span>
+    <p class="muted">The AI waits until the chat has been quiet this long, so a burst of messages is read together.</p>
+    <div class="seg" id="segquiet" role="group" aria-label="Wait for quiet"></div>
+    <span class="h">Give a person first</span>
+    <p class="muted">The AI holds back this long. If you or someone else answers meanwhile, it sees the answer and stays quiet.</p>
+    <div class="seg" id="seghead" role="group" aria-label="Give a person first"></div>
+    <span class="muted" id="popstatus" role="status"></span>
+  </div>
 </main>
+
+<!-- one agent's card: what it is doing, and its pipeline. drawCards() makes one per agent on stage. -->
+<template id="cardtpl">
+  <div class="journey glass">
+    <div class="focus idle" data-k="focus" aria-live="polite">
+      <div class="fhead">
+        <div class="av" data-k="av">·</div>
+        <div class="fmeta"><span class="label" data-k="label">Standing by</span><b data-k="name">No agent is working</b><span class="muted" data-k="group">When a message arrives in a group, its agent comes here.</span><span class="muted mono" data-k="time"></span></div>
+        <span class="state" data-k="state">Idle</span>
+        <div class="line" data-k="acts" hidden>
+          <button class="btn small" data-k="open" type="button">Open group</button>
+          <button class="btn small primary" data-k="answer" type="button">Answer yourself</button>
+        </div>
+      </div>
+      <div class="why" data-k="why" hidden>
+        <p><b data-k="whytitle"></b> <span data-k="whytext"></span></p>
+        <div class="chips" data-k="whychips"></div>
+        <div class="bubble" data-k="whymsg" hidden><div class="who" data-k="whowho"></div><div class="tx" data-k="whotx"></div></div>
+        <div class="draft" data-k="whydraft" hidden></div>
+      </div>
+    </div>
+    <div class="flow"><span class="label">The pipeline</span>
+      <div class="canvas" data-k="canvas"><svg class="wires" data-k="wires" aria-hidden="true"></svg><div data-k="nodes"></div>
+        <div class="bub in" data-k="inbub" hidden><i data-k="inwho"></i><span data-k="intx"></span></div>
+        <div class="bub out" data-k="outbub" hidden><i>Reply sent</i><span data-k="outtx"></span></div>
+        <div class="packet" data-k="packet" hidden aria-hidden="true"><span data-k="packettx"></span></div>
+      </div>
+    </div>
+  </div>
+</template>
 
 <div class="scrim" id="scrim"></div>
 
@@ -700,7 +697,7 @@ $('link').onclick = (e) => { if (e.target === $('link')) closeDialog('link'); };
 // ---------------- groups ----------------
 async function loadGroups() {
   groups = await (await get('/groups')).json(); // newest message first
-  drawGroups(); drawRail(); drawJourney();
+  drawGroups(); drawCards();
   if (cur) { const g = groups.find((x) => x.group === cur.group); if (g) { cur = g; fillDates(true); } }
 }
 function whenText(g) {
@@ -794,8 +791,8 @@ $('gsearch').oninput = drawGroups;
 $('date').onchange = () => loadDay(false);
 $('q').oninput = () => drawRows(null);
 
-// ---------------- journeys: the live map, the timeline and the "why" panel ----------------
-let journeys = [], selId = null, follow = true, quietGroup = null; // quietGroup: chosen on the left, but with no journey yet
+// ---------------- journeys: one live card per agent at work, each with its own pipeline ----------------
+let journeys = [];
 const STEP = ['filter', 'wait', 'relevant', 'reply', 'deliver'];
 const OUT = { pending: 'Happening now', replied: 'Replied', noreply: 'AI chose not to reply', unrelated: 'Not for the agent', skipped: 'Skipped for free', recorded: 'Transaction saved',
   logged: 'Saved only, AI off', person: 'Written by a person', 'stood-down': 'A person answered first', limit: 'Paused by a limit', error: 'Problem' };
@@ -806,18 +803,10 @@ async function loadJourneys() {
     const j = await r.json();
     journeys = (j.list || []).sort((a, b) => a.at - b.at);
     $('usage').textContent = `AI checks ${j.checks} / ${j.limit} today`;
-    const first = quietGroup && journeys.findLast((x) => x.group === quietGroup);
-    if (first) { selId = first.id; quietGroup = null; }
-    if (follow || (!quietGroup && !journeys.some((x) => x.id === selId))) { selId = journeys.length ? journeys[journeys.length - 1].id : null; follow = true; }
-    drawAllJourneys();
+    drawCards();
   } catch {}
 }
-const selected = () => journeys.find((j) => j.id === selId) || null;
-function select(id) { selId = id; quietGroup = null; follow = journeys.length && journeys[journeys.length - 1].id === id; drawAllJourneys(); }
-$('golive').onclick = () => { follow = true; quietGroup = null; selId = journeys.length ? journeys[journeys.length - 1].id : null; drawAllJourneys(); };
-function drawAllJourneys() { drawRail(); drawJourney(); drawWhy(); }
 
-// ---------- the agents rail, the focus card and the pipeline ----------
 const REDUCE = () => !!window.fx?.REDUCE || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(.22,1,.36,1)';
 const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return 200 + (h % 140); }; // sky to pink
@@ -825,69 +814,59 @@ const initials = (s) => (String(s).match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2
 const avatar = (name, cls = 'av') => { const a = el('div', { className: cls, textContent: initials(name), ariaHidden: 'true' }); a.style.setProperty('--h', hue(name)); return a; };
 const latestIn = () => { const m = new Map(); for (const j of journeys) m.set(j.group, j); return m; };
 const STAGE = (j) => !j || j.outcome !== 'pending' ? '' : j.steps.reply ? 'Writing a reply' : j.steps.relevant ? 'Quick check' : 'Waiting for a pause';
+const endOf = (j) => Math.max(...STEP.map((k) => (j.steps[k] && j.steps[k].at) || 0), j.repliedAt || 0, j.at);
+const isLive = (j) => j && j.outcome === 'pending';
 
-// One row per group's agent: working now first, then AI on, then the most recent chat.
-const railEls = new Map();
-function drawRail() {
-  const box = $('rail'), q = $('railsearch').value.trim().toLowerCase(), last = latestIn();
-  const byGroup = new Map(agents.filter((a) => a.jid).map((a) => [a.group, a]));
-  const order = new Map(groups.map((g, i) => [g.group, i]));
-  const all = [...new Set([...byGroup.keys(), ...groups.map((g) => g.group)])].map((group) => {
-    const a = byGroup.get(group), j = last.get(group);
-    return { group, name: a?.name || group, on: !!a?.on, j, live: j?.outcome === 'pending' };
+// Who is on stage: every agent working now, then the ones that finished in the last few minutes (newest first).
+// With nobody at work, the last journey stays on screen.
+const SHOW_MS = 3 * 60000, MAX_CARDS = 6;
+function onStage() {
+  const now = Date.now(), last = [...latestIn().values()].sort((a, b) => b.at - a.at);
+  const live = last.filter(isLive), done = last.filter((j) => !isLive(j) && now - endOf(j) < SHOW_MS);
+  const show = [...live, ...done.slice(0, Math.max(0, MAX_CARDS - live.length))];
+  return show.length || !journeys.length ? show : [journeys[journeys.length - 1]];
+}
+
+const cards = new Map(); // group ('' for the empty "standing by" card) -> card
+function makeCard() {
+  const root = $('cardtpl').content.firstElementChild.cloneNode(true), q = {};
+  root.querySelectorAll('[data-k]').forEach((e) => { q[e.dataset.k] = e; });
+  const c = { root, q, j: null, lay: null, pk: { wire: -1, raf: 0 } };
+  q.open.onclick = () => c.j && pick(c.j.group);
+  q.answer.onclick = () => c.j && pick(c.j.group, true);
+  root.addEventListener('mouseenter', () => { const l = root.querySelector('.flow > .label'); if (l) window.fx?.scramble(l, 500); });
+  c.ro = new ResizeObserver(() => { const W = q.canvas.clientWidth; if (!c.lay || Math.abs(W - c.lay.W) > 2) layoutFlow(c); });
+  c.ro.observe(q.canvas);
+  return c;
+}
+function dropCard(key, c) {
+  if (c.root.contains($('pausepop'))) { closePause(); document.querySelector('main').append($('pausepop')); }
+  c.ro.disconnect(); cancelAnimationFrame(c.pk.raf); c.pk.wire = -1;
+  cards.delete(key); c.root.remove();
+}
+function drawCards() {
+  const show = onStage(), box = $('cards'), nLive = show.filter(isLive).length, rest = show.length - nLive;
+  $('mapsub').textContent = !show.length ? (linked ? 'Waiting for the first message' : 'Link WhatsApp to start')
+    : nLive ? `${nLive} agent${nLive > 1 ? 's' : ''} working now${rest ? ` · ${rest} just finished` : ''}`
+    : Date.now() - endOf(show[0]) < SHOW_MS ? `${rest} finished in the last few minutes` : 'Nobody is working now · the last journey';
+  const want = (show.length ? show : [null]).map((j) => {
+    const key = j ? j.group : '';
+    let c = cards.get(key);
+    if (!c) { c = makeCard(); c.fresh = true; cards.set(key, c); }
+    c.j = j;
+    return c;
   });
-  $('railcount').textContent = all.length ? `${all.filter((r) => r.on).length} on · ${all.length}` : '';
-  const list = all.filter((r) => !q || `${r.name} ${r.group}`.toLowerCase().includes(q))
-    .sort((a, b) => (b.live - a.live) || (b.on - a.on) || ((order.get(a.group) ?? 1e9) - (order.get(b.group) ?? 1e9)));
-  if (!list.length) { railEls.clear(); box.replaceChildren(el('p', { className: 'muted', style: 'padding:8px', textContent: all.length ? 'No agent matches.' : 'No agents yet. They appear once WhatsApp is linked.' })); return; }
-  // FLIP: remember where each row was, redraw, then glide rows to their new places
-  const before = new Map([...railEls].map(([k, e]) => [k, e.getBoundingClientRect().top]));
-  const sel = selected()?.group || quietGroup;
-  const rows = list.map((r) => {
-    let b = railEls.get(r.group);
-    if (!b) { b = el('button', { type: 'button' }); b.onclick = () => focusGroup(r.group, b); railEls.set(r.group, b); }
-    b.className = 'ag' + (r.on ? ' on' : '') + (r.live ? ' awake' : '') + (sel === r.group ? ' sel' : '');
-    const sub = r.live ? STAGE(r.j) + '…' : r.j ? `${OUT[r.j.outcome] || ''} · ${clock(r.j.at, false)}` : r.on ? 'AI on · listening' : 'AI off';
-    b.title = `${r.name} · ${r.group}`;
-    b.replaceChildren(avatar(r.name), el('b', { textContent: r.name }), el('small', { textContent: sub }), el('i', { className: 'lt', ariaHidden: 'true' }));
-    return b;
-  });
-  for (const [k, e] of railEls) if (!rows.includes(e)) { railEls.delete(k); e.remove(); }
-  box.replaceChildren(...rows);
-  if (REDUCE()) return;
-  for (const b of rows) {
-    const k = [...railEls].find(([, e]) => e === b)?.[0], was = before.get(k);
-    if (was == null) continue;
-    const dy = was - b.getBoundingClientRect().top;
-    if (Math.abs(dy) > 1) b.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], { duration: 650, easing: EASE });
+  for (const [k, c] of [...cards]) if (!want.includes(c)) dropCard(k, c);
+  // FLIP: remember where each card was, put them in order, then glide them to their new places
+  const before = new Map(want.filter((c) => !c.fresh).map((c) => [c, c.root.getBoundingClientRect()]));
+  if (want.some((c, i) => box.children[i] !== c.root) || box.children.length !== want.length) box.replaceChildren(...want.map((c) => c.root));
+  for (const c of want) {
+    drawCard(c);
+    if (c.fresh) { c.fresh = false; window.fx?.reveal(c.root); continue; }
+    const was = before.get(c), now = c.root.getBoundingClientRect();
+    if (!REDUCE() && was && (Math.abs(was.left - now.left) > 1 || Math.abs(was.top - now.top) > 1))
+      c.root.animate([{ translate: `${was.left - now.left}px ${was.top - now.top}px` }, { translate: '0 0' }], { duration: 650, easing: EASE });
   }
-}
-$('railsearch').oninput = drawRail;
-function focusGroup(group, from) {
-  const j = latestIn().get(group);
-  flyFrom = from;
-  if (j) return select(j.id);
-  quietGroup = group; selId = null; follow = false; drawAllJourneys(); // nothing has happened there yet: show its agent, so it can be set up
-}
-
-// The card of a row flies from the rail into the focus card.
-let flyFrom = null, focusedGroup = null;
-function fly(fromEl, toEl) {
-  if (REDUCE() || !fromEl || !toEl || !fromEl.isConnected) return;
-  const a = fromEl.getBoundingClientRect(), b = toEl.getBoundingClientRect();
-  if (!a.width || !b.width || a.bottom < 0 || a.top > innerHeight) { window.fx?.reveal(toEl); return; }
-  const g = fromEl.cloneNode(true);
-  g.classList.add('ghost'); g.removeAttribute('id');
-  Object.assign(g.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' });
-  document.body.append(g);
-  g.animate([
-    { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px', borderRadius: '16px', opacity: 1 },
-    { offset: .75, opacity: 1 },
-    { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px', borderRadius: '24px', opacity: 0 },
-  ], { duration: 950, easing: EASE }).finished.finally(() => g.remove());
-  toEl.animate([{ opacity: 0, scale: '.96', filter: 'blur(10px)' }, { opacity: 1, scale: '1', filter: 'blur(0)' }], { duration: 650, delay: 560, easing: EASE, fill: 'backwards' });
-  $('nodes').querySelectorAll('.nd').forEach((n, i) => n.animate([{ opacity: 0, scale: '.6', filter: 'blur(8px)' }, { opacity: 1, scale: '1', filter: 'blur(0)' }], { duration: 700, delay: 650 + i * 80, easing: EASE, fill: 'backwards' }));
-  $('wires').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900, delay: 650, fill: 'backwards' });
 }
 
 // line icons, 24x24
@@ -915,57 +894,50 @@ const NODES = [
 const SENT_NODE = 6, OUT_NODE = 7;
 const BADGE = { done: '✓', skip: '–', fail: '!', person: '•' };
 
-// Lay the nodes out on the canvas: a gentle zigzag left to right, or top to bottom on a narrow screen.
-let lay = null;
-function layoutFlow() {
-  const c = $('canvas'), W = c.clientWidth;
+// Lay a card's nodes out on its canvas: a gentle zigzag left to right, or top to bottom when the card is narrow.
+function layoutFlow(c) {
+  const cv = c.q.canvas, W = cv.clientWidth;
   if (!W) return;
   const v = W < 620, s = v ? 50 : W < 900 ? 58 : 68, ZIG = [0, -24, 0, 24, 0, -24, 0, 24], last = NODES.length - 1;
   const pts = NODES.map((_, i) => (v ? { x: 40, y: 40 + i * 86 } : { x: 40 + s / 2 + i * (W - 80 - s) / last, y: 142 + ZIG[i] }));
-  c.classList.toggle('v', v);
-  c.style.height = (v ? 40 + last * 86 + 50 : 284) + 'px';
-  lay = { v, W, s, pts };
-  $('nodes').replaceChildren(...NODES.map(([, ic], i) => {
+  const gap = v ? 0 : (W - 80 - s) / last;
+  cv.classList.toggle('v', v); cv.classList.toggle('tight', !v && gap < 150);
+  cv.style.setProperty('--gap', Math.floor(gap - 4) + 'px');
+  cv.style.height = (v ? 40 + last * 86 + 50 : 284) + 'px';
+  c.lay = { v, W, s, pts };
+  c.q.nodes.replaceChildren(...NODES.map(([, ic], i) => {
     const n = el('div', { className: 'nd wait' });
     n.style.setProperty('--s', s + 'px');
     n.style.left = pts[i].x - s / 2 + 'px'; n.style.top = pts[i].y - s / 2 + 'px';
     n.innerHTML = `<div class="box">${svgIcon(ic)}<i class="pl"></i><i class="pr"></i><span class="badge"></span><em></em></div><div class="tx"><b></b><small></small></div>`;
-    if (i === PAUSE_NODE) {
-      const box = n.querySelector('.box');
+    const edit = i === PAUSE_NODE ? ['Change the pause for this group', (box) => openPause(box, c)] : i === OUT_NODE ? ['Set up the apps that receive the data', () => openDest()] : null;
+    if (edit) {
+      const box = n.querySelector('.box'), [label, go] = edit;
       box.append(el('span', { className: 'cog', textContent: '✎', ariaHidden: 'true' }));
-      Object.assign(box, { tabIndex: 0, title: 'Change the pause for this group' });
-      box.setAttribute('role', 'button'); box.setAttribute('aria-label', 'Change the pause for this group');
-      box.onclick = () => openPause(box);
-      box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPause(box); } };
-    }
-    if (i === OUT_NODE) {
-      const box = n.querySelector('.box');
-      box.append(el('span', { className: 'cog', textContent: '✎', ariaHidden: 'true' }));
-      Object.assign(box, { tabIndex: 0, title: 'Set up the apps that receive the data' });
-      box.setAttribute('role', 'button'); box.setAttribute('aria-label', 'Set up the apps that receive the data');
-      box.onclick = () => openDest();
-      box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDest(); } };
+      Object.assign(box, { tabIndex: 0, title: label });
+      box.setAttribute('role', 'button'); box.setAttribute('aria-label', label);
+      box.onclick = () => go(box);
+      box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(box); } };
     }
     return n;
   }));
-  $('wires').innerHTML = pts.slice(1).map((b, i) => {
+  c.q.wires.innerHTML = pts.slice(1).map((b, i) => {
     const a = pts[i];
     if (v) return `<path class="w" d="M${a.x} ${a.y + s / 2 + 6} L${b.x} ${b.y - s / 2 - 6}"/>`;
     const x1 = a.x + s / 2 + 6, x2 = b.x - s / 2 - 6, m = (x1 + x2) / 2;
     return `<path class="w" d="M${x1} ${a.y} C${m} ${a.y}, ${m} ${b.y}, ${x2} ${b.y}"/>`;
   }).join('');
-  pk.wire = -2; // the wires are new: restart the moving message
-  paintFlow();
+  c.pk.wire = -2; // the wires are new: restart the moving message
+  paintFlow(c);
 }
-new ResizeObserver(() => { const W = $('canvas').clientWidth; if (!lay || Math.abs(W - lay.W) > 2) layoutFlow(); }).observe($('canvas'));
 
-// Colour the nodes and wires for the selected journey, and move the message along the live wire.
-function paintFlow() {
-  if (!lay) return;
-  const j = selected(), live = j && j.outcome === 'pending', ended = j && !live;
+// Colour a card's nodes and wires for its journey, and move the message along the live wire.
+function paintFlow(c) {
+  if (!c.lay) return;
+  const j = c.j, q = c.q, live = isLive(j), ended = j && !live;
   const st = NODES.map(([, , f]) => (j ? f(j) || null : null));
   if (live && !st.some((x) => x && x.s === 'now')) { const i = st.findIndex((x) => !x); if (i > 0) st[i] = { s: 'now', at: 0, note: NODES[i][3] }; }
-  const nds = $('nodes').children, ws = $('wires').children;
+  const nds = q.nodes.children, ws = q.wires.children;
   let liveWire = -1;
   NODES.forEach(([title, , , idle], i) => {
     const x = st[i], person = x && x.s === 'skip' && ['person', 'stood-down'].includes(j.outcome);
@@ -979,8 +951,8 @@ function paintFlow() {
       const left = j && j.until ? j.until - Date.now() : 0;
       if (x && x.s === 'now' && left > 0) { note = 'Waiting for a person to answer'; time = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')} left`; }
       else if (x && x.s === 'now') note = 'Waiting for the chat to go quiet';
-      else if (!x) note = pauseText();
-      ensurePause(j ? j.group : quietGroup);
+      else if (!x) note = pauseText(j?.group);
+      ensurePause(j?.group);
     }
     n.querySelector('small').textContent = note; n.querySelector('small').title = note;
     n.querySelector('em').textContent = time;
@@ -992,45 +964,49 @@ function paintFlow() {
     }
   });
   // the message going in, and the reply coming out
-  const { pts, s } = lay;
-  $('inbub').hidden = !j;
+  const { pts, s } = c.lay;
+  q.inbub.hidden = !j;
   if (j) {
-    $('inwho').textContent = (j.name || 'Someone') + ' · ' + clock(j.at, false);
-    $('intx').textContent = textOf(j);
-    Object.assign($('inbub').style, { left: pts[0].x - s / 2 + 'px', top: pts[0].y - s / 2 - 18 + 'px' });
+    q.inwho.textContent = (j.name || 'Someone') + ' · ' + clock(j.at, false);
+    q.intx.textContent = textOf(j);
+    Object.assign(q.inbub.style, { left: pts[0].x - s / 2 + 'px', top: pts[0].y - s / 2 - 18 + 'px' });
   }
   const sent = j && j.outcome === 'replied' && j.reply;
-  if (sent && $('outtx').textContent !== j.reply) window.fx?.reveal($('outbub'));
-  $('outbub').hidden = !sent;
-  if (sent) { $('outtx').textContent = j.reply; Object.assign($('outbub').style, { right: lay.W - pts[SENT_NODE].x - s / 2 + 'px', top: pts[SENT_NODE].y - s / 2 - 18 + 'px' }); }
-  else $('outtx').textContent = '';
-  $('packettx').textContent = j ? textOf(j) : '';
-  ride(liveWire);
+  if (sent && q.outtx.textContent !== j.reply) window.fx?.reveal(q.outbub);
+  q.outbub.hidden = !sent;
+  if (sent) { q.outtx.textContent = j.reply; Object.assign(q.outbub.style, { right: c.lay.W - pts[SENT_NODE].x - s / 2 + 'px', top: pts[SENT_NODE].y - s / 2 - 18 + 'px' }); }
+  else q.outtx.textContent = '';
+  q.packettx.textContent = j ? textOf(j) : '';
+  ride(c, liveWire);
 }
-// ---------- the Pause node: its settings, for the group on screen ----------
+const paintGroup = (group) => { const c = cards.get(group); if (c) { paintFlow(c); drawWhy(c); } };
+
+// ---------- the Pause node: its settings, per group ----------
 const PAUSE_NODE = 3, QUIET_OPTS = [5, 8, 15, 30], HEAD_OPTS = [0, 60, 120, 180, 300];
-let pauseCfg = { group: null }, popCfg = null, pauseLoading = null; // popCfg: the group the open box is for
+const pauseCache = new Map(), pauseLoading = new Set();
+let popCfg = null, popGroup = null; // the group the open box is for
 const dur = (sec) => (!sec ? 'Off' : sec >= 60 ? `${sec / 60} min` : `${sec} s`);
-const pauseText = () => (!pauseCfg.group ? 'Waits for a quiet moment' : pauseCfg.books ? '45 s quiet · transactions' : `${pauseCfg.quiet} s quiet${pauseCfg.headStart ? ` · ${dur(pauseCfg.headStart)} for a person` : ''}`);
+const pauseText = (group) => { const p = group && pauseCache.get(group); return !p ? 'Waits for a quiet moment' : p.books ? '45 s quiet · transactions' : `${p.quiet} s quiet${p.headStart ? ` · ${dur(p.headStart)} for a person` : ''}`; };
 async function readPause(group) {
   const c = await (await get('/api/group?group=' + enc(group))).json();
   return { group, quiet: c.quiet ?? 8, headStart: c.headStart ?? 0, books: !!c.books };
 }
 function ensurePause(group) {
-  if (!group || pauseCfg.group === group || pauseLoading === group) return;
-  pauseLoading = group;
-  readPause(group).then((c) => { pauseCfg = c; paintFlow(); }).catch(() => {}).finally(() => { pauseLoading = null; });
+  if (!group || pauseCache.has(group) || pauseLoading.has(group)) return;
+  pauseLoading.add(group);
+  readPause(group).then((p) => { pauseCache.set(group, p); paintGroup(group); }).catch(() => {}).finally(() => pauseLoading.delete(group));
 }
-async function openPause(anchor) {
-  const pop = $('pausepop'), group = selected()?.group || quietGroup;
-  popCfg = null; pop.hidden = false;
+async function openPause(anchor, card) {
+  const pop = $('pausepop'), group = card.j?.group || null;
+  anchor.closest('.flow').append(pop); // the box opens inside the card it belongs to
+  popCfg = null; popGroup = group; pop.hidden = false;
   $('popgroup').textContent = group ? '· ' + group : '';
-  say('popstatus', group ? 'Loading…' : 'Pick an agent on the left first: the pause is set per group.');
+  say('popstatus', group ? 'Loading…' : 'The pause is set per group: it can be changed once a message arrives in one.');
   $('segquiet').textContent = ''; $('seghead').textContent = '';
   placePop(anchor);
   window.fx?.reveal(pop);
   if (!group) return;
-  try { const c = await readPause(group); if ($('popgroup').textContent !== '· ' + group) return; pauseCfg = popCfg = c; drawPause(); say('popstatus', ''); }
+  try { const p = await readPause(group); if (popGroup !== group) return; pauseCache.set(group, p); popCfg = p; drawPause(); say('popstatus', ''); }
   catch (e) { say('popstatus', 'Could not load the settings for this group', true); }
 }
 function placePop(anchor) {
@@ -1056,25 +1032,25 @@ async function savePause(change) {
   try {
     const saved = await post('/api/group', { group: c.group, ...change });
     const now = { group: c.group, quiet: saved.quiet, headStart: saved.headStart, books: !!saved.books };
-    if (pauseCfg.group === c.group) { pauseCfg = now; paintFlow(); }
+    pauseCache.set(c.group, now); paintGroup(c.group);
     if (popCfg !== c) return;
     popCfg = now; drawPause();
     say('popstatus', `Saved for ${c.group}. Applies to the next message.`);
   } catch (e) { say('popstatus', e.message, true); }
 }
-const closePause = () => { $('pausepop').hidden = true; };
+const closePause = () => { $('pausepop').hidden = true; popGroup = null; };
 $('popclose').onclick = closePause;
 document.addEventListener('pointerdown', (e) => { const pop = $('pausepop'); if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.nd.edit')) closePause(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePause(); });
-// the head-start countdown ticks every second
-setInterval(() => { const j = selected(); if (j && j.outcome === 'pending' && j.until > Date.now() - 1500) paintFlow(); }, 1000);
+// the head-start countdowns tick every second
+setInterval(() => { for (const c of cards.values()) if (isLive(c.j) && c.j.until > Date.now() - 1500) paintFlow(c); }, 1000);
 
-// The message rides the live wire, again and again, while that step runs.
-const pk = { wire: -1, raf: 0 };
-function ride(w) {
+// The message rides a card's live wire, again and again, while that step runs.
+function ride(c, w) {
+  const pk = c.pk;
   if (w === pk.wire) return;
   pk.wire = w; cancelAnimationFrame(pk.raf);
-  const p = $('packet'), path = $('wires').children[w];
+  const p = c.q.packet, path = c.q.wires.children[w];
   p.hidden = w < 0 || !path;
   if (p.hidden) return;
   const L = path.getTotalLength(), t0 = performance.now();
@@ -1089,46 +1065,34 @@ function ride(w) {
   pk.raf = requestAnimationFrame(step);
 }
 
-function drawJourney() {
-  const j = selected(), live = j && j.outcome === 'pending';
-  $('golive').hidden = follow || !journeys.length;
-  if (j) {
-    $('mapsub').textContent = (live ? 'Live · ' : 'Replay · ') + (j.group || 'group') + (j.name ? ' · ' + j.name : '');
-    const end = Math.max(...STEP.map((k) => (j.steps[k] && j.steps[k].at) || 0), j.repliedAt || 0, j.at);
-    $('maptime').textContent = clock(j.at) + (end > j.at + 999 ? ' → ' + clock(end) + ' · ' + Math.round((end - j.at) / 1000) + ' s' : '');
-  } else if (quietGroup) { $('mapsub').textContent = quietGroup; $('maptime').textContent = ''; }
-  else { $('mapsub').textContent = linked ? 'Waiting for the first message' : 'Link WhatsApp to start'; $('maptime').textContent = ''; }
-
-  // the focus card: the agent this journey belongs to
-  const g = j ? j.group : quietGroup, a = g && agents.find((x) => x.jid && x.group === g), name = a?.name || g || '';
-  $('focus').className = 'focus' + (g ? '' : ' idle') + (live ? ' live' : '');
-  $('focusav').replaceWith(Object.assign(g ? avatar(name) : el('div', { className: 'av', textContent: '·' }), { id: 'focusav' }));
-  $('focuslabel').textContent = !j ? (g ? 'No recent activity' : 'Standing by') : live ? 'Awake · working now' : 'Last journey';
-  $('focusname').textContent = g ? name : 'No agent is working';
-  $('focusgroup').textContent = g ? `Group · ${g}${a ? (a.on ? ' · AI replies on' : ' · AI replies off') : ''}` : 'When a message arrives in a group, its agent comes here.';
-  $('focusstate').textContent = !j ? (a?.on ? 'Listening' : 'Idle') : live ? STAGE(j) : OUT[j.outcome] || j.outcome;
-
-  paintFlow();
-
-  // a different agent took the stage: its row flies in
-  if (g !== focusedGroup) {
-    const from = flyFrom || (g && railEls.get(g));
-    if (focusedGroup !== null || flyFrom) fly(from, $('focus'));
-    focusedGroup = g || null;
-  }
-  flyFrom = null;
+// The top of a card: the agent, what it is doing, and why.
+function drawCard(c) {
+  const j = c.j, q = c.q, live = isLive(j);
+  const g = j ? j.group : null, a = g && agents.find((x) => x.jid && x.group === g), name = a?.name || g || '';
+  q.focus.className = 'focus' + (g ? '' : ' idle') + (live ? ' live' : '');
+  const av = g ? avatar(name) : el('div', { className: 'av', textContent: '·' });
+  av.dataset.k = 'av'; q.av.replaceWith(av); q.av = av;
+  q.label.textContent = !j ? 'Standing by' : live ? 'Awake · working now' : 'Last journey';
+  q.name.textContent = g ? name : 'No agent is working';
+  q.group.textContent = g ? `Group · ${g}${a ? (a.on ? ' · AI replies on' : ' · AI replies off') : ''}` : linked ? 'When a message arrives in a group, its agent comes here.' : 'Link WhatsApp to start.';
+  q.state.textContent = !j ? 'Idle' : live ? STAGE(j) : OUT[j.outcome] || j.outcome;
+  const end = j ? endOf(j) : 0;
+  q.time.textContent = j ? clock(j.at) + (end > j.at + 999 ? ' → ' + clock(end) + ' · ' + Math.round((end - j.at) / 1000) + ' s' : '') : '';
+  q.time.hidden = !j;
+  paintFlow(c);
+  drawWhy(c);
 }
 
 function why(j) {
-  const a = j.agent || 'The agent', s = j.steps, chips = [];
+  const a = j.agent || 'The agent', s = j.steps, chips = [], p = pauseCache.get(j.group);
   if (j.rules) chips.push(['Rules: ' + j.rules, 'sky']);
   if (j.hour) chips.push([`${j.hour} of ${j.perHour || 5} AI replies this hour`, '']);
   switch (j.outcome) {
     case 'pending':
       if (s.reply) return ['Why the AI is answering', `The quick check found this is for ${a}. ${a} is reading the recent chat and writing a reply now. Its reason shows here when it's done.`, chips];
       if (s.relevant) return ['Checking', `A small, fast model (Claude Haiku) is checking whether this message is for ${a}. Most messages stop here, which keeps the cost down.`, chips];
-      if (pauseCfg.group === j.group && pauseCfg.books) return ['Waiting for a pause', 'This group checks transactions, so the AI waits for 45 quiet seconds (4 minutes at most): an invoice, its bank slip and "paid" often arrive minutes apart, and are read together as one transaction.', chips];
-      return ['Waiting for a pause', `The AI waits for ${pauseCfg.group === j.group ? pauseCfg.quiet : 8} quiet seconds, so several messages in a row are read together, and nobody gets interrupted mid-thought.`, chips];
+      if (p && p.books) return ['Waiting for a pause', 'This group checks transactions, so the AI waits for 45 quiet seconds (4 minutes at most): an invoice, its bank slip and "paid" often arrive minutes apart, and are read together as one transaction.', chips];
+      return ['Waiting for a pause', `The AI waits for ${p ? p.quiet : 8} quiet seconds, so several messages in a row are read together, and nobody gets interrupted mid-thought.`, chips];
     case 'replied': return ['Why the AI answered', j.reason || `${a} decided this needed an answer.`, chips];
     case 'noreply': return ['Why the AI stayed quiet', j.reason || `${a} read the chat and decided no reply was needed.`, chips];
     case 'recorded': return ['Saved to the transactions list', (j.note || 'Saved') + '. Open the group and its Transactions tab to see it.', chips];
@@ -1142,24 +1106,22 @@ function why(j) {
     default: return ['Something went wrong', j.note || 'The AI could not finish this one.', chips];
   }
 }
-function drawWhy() {
-  const j = selected();
-  $('why').hidden = !j; $('whyacts').hidden = !j && !quietGroup;
-  $('opengroup').disabled = $('answer').disabled = !groups.some((x) => x.group === (j ? j.group : quietGroup));
+function drawWhy(c) {
+  const j = c.j, q = c.q;
+  q.why.hidden = q.acts.hidden = !j;
   if (!j) return;
+  q.open.disabled = q.answer.disabled = !groups.some((x) => x.group === j.group);
   const [title, text, chips] = why(j);
-  $('whytitle').textContent = title + '.'; $('whytext').textContent = text;
-  $('whychips').replaceChildren(...chips.map(([t, c]) => el('span', { className: 'chip ' + c, textContent: t, title: t })));
-  // the pipeline below already shows short messages and replies: repeat them here only when they are cut off there, or on a phone, where it has no bubbles (.brief)
+  q.whytitle.textContent = title + '.'; q.whytext.textContent = text;
+  q.whychips.replaceChildren(...chips.map(([t, k]) => el('span', { className: 'chip ' + k, textContent: t, title: t })));
+  // the pipeline below already shows short messages and replies: repeat them here only when they are cut off there, or on a narrow card, where it has no bubbles (.brief)
   const cut = (t) => t.length > 60 || t.includes('\n'), sent = j.outcome === 'replied', out = sent ? j.reply : j.draft;
-  $('whymsg').hidden = false; $('whymsg').classList.toggle('brief', !cut(textOf(j)));
-  $('whowho').textContent = j.name || 'Unknown'; $('whotx').textContent = textOf(j);
-  $('whydraft').hidden = !out; $('whydraft').classList.toggle('brief', !!sent && !cut(out || ''));
-  $('whydraft').classList.toggle('sent', sent);
-  $('whydraft').textContent = out ? (sent ? 'Reply sent: ' : 'What it would have said: ') + out : '';
+  q.whymsg.hidden = false; q.whymsg.classList.toggle('brief', !cut(textOf(j)));
+  q.whowho.textContent = j.name || 'Unknown'; q.whotx.textContent = textOf(j);
+  q.whydraft.hidden = !out; q.whydraft.classList.toggle('brief', !!sent && !cut(out || ''));
+  q.whydraft.classList.toggle('sent', sent);
+  q.whydraft.textContent = out ? (sent ? 'Reply sent: ' : 'What it would have said: ') + out : '';
 }
-$('opengroup').onclick = () => { const g = selected()?.group || quietGroup; if (g) pick(g); };
-$('answer').onclick = () => { const g = selected()?.group || quietGroup; if (g) pick(g, true); };
 
 // ---------------- AI agents and group settings ----------------
 let agents = [], ai = null;
@@ -1176,7 +1138,7 @@ async function loadAgents() {
   const r = await (await get('/api/agents')).json();
   agents = r.agents;
   $('nokey').style.display = r.hasKey ? 'none' : '';
-  drawAgents(); drawRail(); drawJourney();
+  drawAgents(); drawCards();
   window.fx?.revealAll([...$('agentlist').children].slice(0, 14), 45);
 }
 function drawAgents() {
@@ -1384,7 +1346,6 @@ $('replyform').onsubmit = async (e) => {
   say('replystatus', ...result);
 };
 
-layoutFlow();
 poll(); loadAgents().catch(() => {}).then(loadJourneys);
 // the page arrives: header, rail and panels rise in, and the small labels decode
 
@@ -1507,7 +1468,7 @@ setInterval(() => { if ($('destsheet').classList.contains('open') && !dcur && $(
 
 // ---------------- test messages (only while WhatsApp is off) ----------------
 $('opentest').onclick = () => {
-  const sel = $('tgroup'), want = selected()?.group || quietGroup || sel.value;
+  const sel = $('tgroup'), want = [...cards.values()][0]?.j?.group || sel.value;
   sel.replaceChildren(...dest.groups.map((g) => el('option', { value: g.group, textContent: g.group })));
   if (want && dest.groups.some((g) => g.group === want)) sel.value = want;
   say('tstatus', ''); openDialog('testdlg');
@@ -1521,12 +1482,12 @@ $('testform').onsubmit = async (e) => {
     const file = f ? { name: f.name, data: await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); }) } : null;
     await post('/api/test-message', { group: $('tgroup').value, name: $('tname').value, text: $('ttext').value, file });
     $('ttext').value = ''; $('tfile').value = '';
-    closeDialog('testdlg'); follow = true; loadJourneys();
+    closeDialog('testdlg'); loadJourneys();
   } catch (err) { say('tstatus', err.message, true); }
 };
 loadDest().catch(() => {});
 
-window.fx?.revealAll([document.querySelector('header'), document.querySelector('.rail'), document.querySelector('.stagehead'), document.querySelector('.journey')].filter(Boolean), 90);
+window.fx?.revealAll([document.querySelector('header'), document.querySelector('.stagehead')].filter(Boolean), 90);
 // AI on/off can change in another tab: refresh the agents now and then
 setInterval(() => { if (!document.hidden) loadAgents().catch(() => {}); }, 30000);
 setTimeout(() => document.querySelectorAll('.label:not([id])').forEach((l, i) => setTimeout(() => window.fx?.scramble(l), i * 120)), 500);
