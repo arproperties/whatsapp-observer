@@ -108,18 +108,6 @@
   .agentpop { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: 24px 16px; background: rgba(4,3,12,.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
   .agentpop[hidden] { display: none; }
   .agentpop-box { width: min(1180px, 100%); max-height: calc(100vh - 48px); overflow: auto; grid-template-columns: minmax(0, 1fr); border-radius: 18px; overscroll-behavior: contain; }
-  .calm { border-color: rgba(167,139,250,.25); background: radial-gradient(60% 80% at 50% 40%, rgba(167,139,250,.08), transparent 70%), rgba(6,5,15,.6); }
-  .calm .radar::before, .calm .radar::after { border-color: rgba(167,139,250,.55); }
-  .calm .core { background: radial-gradient(circle at 40% 35%, #c4b5fd, #a78bfa 45%, #7c3aed 90%); box-shadow: 0 0 40px rgba(167,139,250,.7); }
-  .calm b { color: #f5f3ff; } .calm span { color: rgba(196,181,253,.6); }
-  /* nobody at work: a quiet radar */
-  .calm { grid-column: 1 / -1; position: relative; min-height: 230px; border-radius: 24px; border: 1px dashed var(--stroke-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; overflow: hidden; text-align: center; padding: 28px 16px; background: radial-gradient(60% 80% at 50% 40%, rgba(167,139,250,.08), transparent 70%); }
-  .calm .radar { position: relative; width: 70px; height: 70px; display: grid; place-items: center; }
-  .calm .radar::before, .calm .radar::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(167,139,250,.55); animation: radar 3.2s ease-out infinite; }
-  .calm .radar::after { animation-delay: 1.6s; }
-  .calm .core { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--p2), var(--p1) 45%, var(--p3) 90%); box-shadow: 0 0 40px rgba(167,139,250,.7); animation: breathe 3s ease-in-out infinite; }
-  .calm b { display: block; font: 600 17px var(--display); } .calm span { color: var(--mute); font-size: 13px; }
-  @keyframes radar { from { scale: .6; opacity: .9; } to { scale: 3.2; opacity: 0; } }
 
   /* ---- the crew: a JARVIS-style HUD. Agents on a ring around an arc-reactor hub; spokes carry messages in; each fan is today's messages. ---- */
   #cardsearch { width: min(280px, 100%); min-height: 36px; padding: 6px 12px; margin-left: auto; }
@@ -476,13 +464,6 @@
     </div>
     <div class="sky" id="sky"></div>
   </section>
-  <section class="live" aria-labelledby="maptitle">
-    <div class="stagehead">
-      <h2 id="maptitle">On <em>stage</em></h2>
-      <span class="muted" id="mapsub">Waiting for the first message</span>
-    </div>
-    <div class="stage" id="stage"></div>
-  </section>
 
   <div class="pop glass" id="pausepop" hidden role="dialog" aria-labelledby="poptitle">
     <div class="pophead"><b id="poptitle">Pause</b><span class="muted" id="popgroup"></span><button class="x" id="popclose" type="button" aria-label="Close">×</button></div>
@@ -496,7 +477,7 @@
   </div>
 </main>
 
-<!-- one agent's card on the stage: what it is doing, and its pipeline. drawStage() makes one per agent on stage. -->
+<!-- one agent's card: what it is doing, and its pipeline. Opens in the popup when an agent in the crew is clicked. -->
 <template id="cardtpl">
   <div class="journey glass">
     <div class="focus idle" data-k="focus" aria-live="polite">
@@ -970,12 +951,7 @@ function roster() {
     .map((group) => ({ group, a: byGroup.get(group) || null, j: last.get(group) || null }))
     .sort((x, y) => (!!y.a?.on - !!x.a?.on) || ((order.get(x.group) ?? 1e9) - (order.get(y.group) ?? 1e9)) || ((y.j?.at || 0) - (x.j?.at || 0)));
 }
-// On stage: agents at work, then for a little while after they finish (so the result can be read), and any agent you clicked.
-// Messages the AI never worked on (AI off, small talk, a person writing) don't bring an agent up.
-const STAY_MS = 25000, QUIET_OUT = ['logged', 'skipped', 'person'];
-const staged = (r, now) => isLive(r.j) || (!!r.j && !QUIET_OUT.includes(r.j.outcome) && now - endOf(r.j) < STAY_MS);
 
-const cards = new Map(); // group -> its card on the stage
 function makeCard() {
   const root = $('cardtpl').content.firstElementChild.cloneNode(true), q = {};
   root.querySelectorAll('[data-k]').forEach((e) => { q[e.dataset.k] = e; });
@@ -990,17 +966,6 @@ function makeCard() {
   return c;
 }
 $('cardsearch').oninput = () => drawCards();
-function dropCard(key, c) {
-  if (c.root.contains($('pausepop'))) { closePause(); document.querySelector('main').append($('pausepop')); }
-  c.ro.disconnect(); cancelAnimationFrame(c.pk.raf); c.pk.wire = -1;
-  cards.delete(key); c.root.remove();
-}
-const box = (e) => (e && e.isConnected ? e.getBoundingClientRect() : null);
-function glide(e, was) { // FLIP: from where it was to where it is now
-  const now = e.getBoundingClientRect();
-  if (!REDUCE() && was && (Math.abs(was.left - now.left) > 1 || Math.abs(was.top - now.top) > 1))
-    e.animate([{ translate: `${was.left - now.left}px ${was.top - now.top}px` }, { translate: '0 0' }], { duration: 700, easing: EASE });
-}
 function burst(r, h, n = 16) { // sparks fly out from the middle of a box
   if (REDUCE() || !r) return;
   const x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 60);
@@ -1037,42 +1002,14 @@ function homecoming(target, from, h) {
   ], { duration: 800, easing: 'cubic-bezier(.6,0,.3,1)' }).finished.then(() => { g.remove(); burst(to, h, 14); });
 }
 
+const box = (e) => (e && e.isConnected ? e.getBoundingClientRect() : null);
 function drawCards() {
-  const now = Date.now(), all = roster(), q = $('cardsearch').value.trim().toLowerCase();
-  const up = all.filter((r) => staged(r, now)).sort((x, y) => (!!isLive(y.j) - !!isLive(x.j)) || ((y.j?.at || 0) - (x.j?.at || 0)));
-  const nLive = up.filter((r) => isLive(r.j)).length;
-  $('mapsub').textContent = nLive ? `${nLive} agent${nLive > 1 ? 's' : ''} working now` : up.length ? 'Just finished' : linked ? 'Nobody is working · the next message wakes an agent up' : 'Link WhatsApp to start';
+  const all = roster(), q = $('cardsearch').value.trim().toLowerCase();
   $('docksub').textContent = all.length ? `${all.length} agent${all.length > 1 ? 's' : ''} · each fan is today's messages · click one to see its last journey` : '';
-  // where everything is before it moves
-  const fromNode = new Map(up.map((r) => [r.group, box(sky.nodes.get(r.group)?.ring)]));
-  const leaving = new Map([...cards].filter(([k]) => !up.some((r) => r.group === k)).map(([k, c]) => [k, box(c.root)]));
-  const wasCard = new Map([...cards].map(([k, c]) => [k, box(c.root)]));
-  drawStage(up, fromNode, wasCard);
-  drawSky(all, q, new Set(up.map((r) => r.group)));
+  drawSky(all, q);
   drawPopCard(all);
-  for (const [g, from] of leaving) homecoming(sky.nodes.get(g)?.ring, from, 262);
 }
 
-let calm = null;
-function drawStage(up, fromOrb, was) {
-  const st = $('stage');
-  const want = up.map((r) => {
-    let c = cards.get(r.group);
-    if (!c) { c = makeCard(); c.fresh = true; cards.set(r.group, c); }
-    Object.assign(c, { group: r.group, agent: r.a, j: r.j, pin: false });
-    return c;
-  });
-  for (const [k, c] of [...cards]) if (!want.includes(c)) dropCard(k, c);
-  if (!calm) calm = el('div', { className: 'calm' }, [el('div', { className: 'radar' }, [el('div', { className: 'core' })]),
-    el('div', {}, [el('b', { textContent: 'All agents standing by' }), el('span', { textContent: 'When an agent starts working it jumps down here from the network, and you can watch it work. Click any agent above to see its last journey.' })])]);
-  const kids = want.length ? want.map((c) => c.root) : [calm];
-  if (kids.some((e, i) => st.children[i] !== e) || st.children.length !== kids.length) st.replaceChildren(...kids);
-  for (const c of want) {
-    drawCard(c);
-    if (c.fresh) { c.fresh = false; leap(c.root, fromOrb.get(c.group), isLive(c.j) ? 330 : 262); }
-    else glide(c.root, was.get(c.group));
-  }
-}
 
 // Click an agent in the crew: its card flies out of the node into a popup over the page.
 let popCard = null;
@@ -1211,7 +1148,7 @@ function packet(nd, { dur = 1.6, loop = true, delay = 0, size = 4 } = {}) {
   c.append(mv, op); nd.pk.append(c);
   if (!loop) { try { mv.beginElement(); op.beginElement(); } catch {} setTimeout(() => c.remove(), dur * 1000 + 100); }
 }
-function drawSky(rows, q, onStage) {
+function drawSky(rows, q) {
   const ring = [...rows].sort((x, y) => (x.a?.name || x.group).localeCompare(y.a?.name || y.group)); // a steady place on the ring
   const wide = $('sky').clientWidth >= 700, key = (wide ? 'w|' : 'n|') + ring.map((r) => r.group).join('|');
   if (!ring.length) { sky.key = ''; sky.nodes.clear(); $('sky').replaceChildren(el('p', { className: 'muted', textContent: linked ? 'Your agents appear here once the groups load.' : 'Link WhatsApp to see your agents.' })); return; }
@@ -1377,7 +1314,7 @@ function paintFlow(c) {
   q.packettx.textContent = j ? textOf(j) : '';
   ride(c, liveWire);
 }
-const paintGroup = (group) => { for (const c of [cards.get(group), popCard?.group === group ? popCard : null]) if (c) { paintFlow(c); drawWhy(c); } };
+const paintGroup = (group) => { if (popCard?.group === group) { paintFlow(popCard); drawWhy(popCard); } };
 
 // ---------- the Pause node: its settings, per group ----------
 const PAUSE_NODE = 3, QUIET_OPTS = [5, 8, 15, 30], HEAD_OPTS = [0, 60, 120, 180, 300];
@@ -1441,7 +1378,7 @@ $('popclose').onclick = closePause;
 document.addEventListener('pointerdown', (e) => { const pop = $('pausepop'); if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.nd.edit')) closePause(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePause(); });
 // the head-start countdowns tick every second
-setInterval(() => { for (const c of [...cards.values(), popCard].filter(Boolean)) if (isLive(c.j) && c.j.until > Date.now() - 1500) paintFlow(c); }, 1000);
+setInterval(() => { for (const c of [popCard].filter(Boolean)) if (isLive(c.j) && c.j.until > Date.now() - 1500) paintFlow(c); }, 1000);
 
 // The message rides a card's live wire, again and again, while that step runs.
 function ride(c, w) {
@@ -1866,7 +1803,7 @@ setInterval(() => { if ($('destsheet').classList.contains('open') && !dcur && $(
 
 // ---------------- test messages (only while WhatsApp is off) ----------------
 $('opentest').onclick = () => {
-  const sel = $('tgroup'), want = [...cards.values()][0]?.j?.group || sel.value;
+  const sel = $('tgroup'), want = popCard?.group || sel.value;
   sel.replaceChildren(...dest.groups.map((g) => el('option', { value: g.group, textContent: g.group })));
   if (want && dest.groups.some((g) => g.group === want)) sel.value = want;
   say('tstatus', ''); openDialog('testdlg');
