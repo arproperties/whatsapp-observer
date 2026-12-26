@@ -450,8 +450,6 @@
   <div class="brand"><h1>WA <em>Observer</em></h1><span>Every group message, and what the AI does with it</span></div>
   <span class="pill" id="pill"><i></i><span id="pilltext">Checking…</span></span>
   <span class="pill mono" id="usage" title="AI checks used today, all groups together">AI checks –</span>
-  <button class="btn" id="opengroups" type="button">Groups</button>
-  <button class="btn" id="openagents" type="button">AI agents</button>
   <button class="btn" id="opendest" type="button">Send to apps</button>
   <button class="btn primary" id="opentest" type="button" hidden>Test message</button>
   <button class="btn" id="openlink" type="button">WhatsApp link</button>
@@ -771,7 +769,6 @@ function closeAll() {
 function closeSheets() { closeAll(); if (lastFocus) lastFocus.focus(); }
 document.querySelectorAll('[data-close]').forEach((b) => b.onclick = closeSheets);
 $('scrim').onclick = closeSheets;
-$('opengroups').onclick = () => { openSheet('groupsheet'); drawGroups(); };
 const openDialog = (id) => { $(id).classList.add('open'); window.fx?.openDialog($(id)); setTimeout(() => $(id).querySelector('.x').focus(), 30); };
 const closeDialog = (id) => $(id).classList.remove('open');
 document.addEventListener('keydown', (e) => {
@@ -1566,7 +1563,6 @@ $('agentform').onsubmit = async (e) => {
     if (cur) loadAi();
   } catch (err) { say('agentstatus', err.message, true); }
 };
-$('openagents').onclick = () => { openDialog('agents'); $('agentsearch').value = ''; editAgent(null); loadAgents(); };
 $('closeagents').onclick = () => closeDialog('agents');
 $('agents').onclick = (e) => { if (e.target === $('agents')) closeDialog('agents'); };
 
