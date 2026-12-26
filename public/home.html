@@ -108,8 +108,29 @@
   .agentpop { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: 24px 16px; background: rgba(4,3,12,.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
   .agentpop[hidden] { display: none; }
   /* opened by itself: a floating card in the corner; the crew stays in view and can still be clicked */
-  .agentpop.dock { inset: auto 16px 16px auto; display: block; padding: 0; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; pointer-events: none; }
-  .agentpop.dock .agentpop-box { pointer-events: auto; width: min(660px, calc(100vw - 32px)); max-height: min(70vh, 700px); box-shadow: 0 30px 80px -20px rgba(0,0,0,.8), 0 0 0 1px rgba(167,139,250,.2); }
+  /* an agent at work: a drawer opens next to the crew; the crew glides aside, nothing is covered */
+  .crewrow { --pw: min(440px, 36vw); display: grid; grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0; align-items: start;
+    transition: grid-template-columns .75s cubic-bezier(.22,1,.36,1), column-gap .75s cubic-bezier(.22,1,.36,1); }
+  .crewrow.with-panel { grid-template-columns: minmax(0, 1fr) var(--pw); column-gap: 16px; }
+  .livepanel { display: flex; justify-content: flex-end; overflow: hidden; min-width: 0; grid-template-columns: none; }
+  .livepanel > .journey { flex: none; width: var(--pw); max-height: min(80vh, 860px); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  @media (max-width: 900px) {
+    .crewrow, .crewrow.with-panel { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
+    .livepanel { --pw: 100%; } .crewrow.with-panel .livepanel { margin-top: 14px; }
+  }
+  /* the card in the drawer: fewer words, the pipeline top to bottom */
+  .livepanel .focus { padding: 18px 18px 12px; gap: 12px; }
+  .livepanel .fhead { flex-wrap: wrap; gap: 10px 12px; }
+  .livepanel .focus .av { width: 46px; height: 46px; border-radius: 14px; font-size: 15px; }
+  .livepanel .fmeta { flex: 1 1 160px; } .livepanel .fmeta b { font-size: 17px; }
+  .livepanel .acts { flex-basis: 100%; order: 9; }
+  .livepanel .acts .btn { min-height: 32px; padding: 0 12px; font-size: 12.5px; border-radius: 9px; }
+  .livepanel .why { gap: 8px; padding-top: 12px; }
+  .livepanel .chips { display: none; }
+  .livepanel .why > p, .livepanel .bubble .tx, .livepanel .draft { font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .livepanel .bubble, .livepanel .draft { padding: 9px 12px; }
+  .livepanel .flow { padding: 12px 16px 16px; }
+  .livepanel .canvas { margin-top: 8px; }
   .agentpop-box { width: min(1180px, 100%); max-height: calc(100vh - 48px); overflow: auto; grid-template-columns: minmax(0, 1fr); border-radius: 18px; overscroll-behavior: contain; }
 
   /* ---- the crew: a JARVIS-style HUD. Agents on a ring around an arc-reactor hub; spokes carry messages in; each fan is today's messages. ---- */
@@ -463,7 +484,10 @@
       <span class="muted" id="docksub"></span>
       <input class="field" id="cardsearch" type="search" placeholder="Find an agent or group" aria-label="Find an agent or group">
     </div>
-    <div class="sky" id="sky"></div>
+    <div class="crewrow" id="crewrow">
+      <div class="sky" id="sky"></div>
+      <aside class="livepanel stage" id="livepanel" aria-label="Agent at work" aria-live="polite"></aside>
+    </div>
   </section>
 
   <div class="pop glass" id="pausepop" hidden role="dialog" aria-labelledby="poptitle">
@@ -1016,17 +1040,34 @@ function drawCards() {
 // It also opens by itself when an agent starts working (auto), see autoPop().
 let popCard = null;
 function showAgent(group, auto = false) {
-  const from = box(sky.nodes.get(group)?.ring);
-  if (popCard && popCard.group !== group) closeAgent(true);
+  const mode = auto ? 'panel' : 'modal', from = box(sky.nodes.get(group)?.ring);
+  if (popCard && (popCard.group !== group || popCard.mode !== mode)) closeAgent(true);
   const fresh = !popCard;
-  if (fresh) popCard = makeCard();
+  if (fresh) { popCard = makeCard(); popCard.mode = mode; popCard.compact = auto; }
   popCard.group = group; popCard.auto = auto;
-  $('agentpop').hidden = false; $('agentpop').classList.toggle('dock', auto);
-  $('agentpopbox').setAttribute('aria-modal', auto ? 'false' : 'true');
-  if (fresh) $('agentpopbox').replaceChildren(popCard.root);
-  drawPopCard(roster());
-  if (fresh) leap(popCard.root, from, 262);
-  if (!auto) setTimeout(() => popCard?.q.close.focus({ preventScroll: true }), 50); // an automatic popup never takes the keyboard
+  if (auto) {
+    if (fresh) $('livepanel').replaceChildren(popCard.root);
+    drawPopCard(roster());
+    if (fresh) openDrawer(popCard);
+  } else {
+    $('agentpop').hidden = false;
+    if (fresh) $('agentpopbox').replaceChildren(popCard.root);
+    drawPopCard(roster());
+    if (fresh) leap(popCard.root, from, 262);
+    setTimeout(() => popCard?.q.close.focus({ preventScroll: true }), 50);
+  }
+}
+// The drawer slides open as the crew glides aside; the card follows in, sharpening as it lands.
+function openDrawer(c) {
+  const wide = matchMedia('(min-width: 901px)').matches;
+  $('crewrow').classList.add('with-panel');
+  if (REDUCE()) return;
+  c.root.animate([
+    { opacity: 0, translate: wide ? '48px 0' : '0 24px', scale: .97, filter: 'blur(10px)' },
+    { opacity: 1, translate: '0 0', scale: 1, filter: 'blur(0)' },
+  ], { duration: 700, delay: wide ? 260 : 0, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
+  c.q.nodes.querySelectorAll('.nd').forEach((n, i) => n.animate([{ opacity: 0, translate: '-10px 0' }, { opacity: 1, translate: '0 0' }], { duration: 450, delay: 560 + i * 60, easing: 'ease-out', fill: 'backwards' }));
+  setTimeout(() => burst(box(c.q.av), 330, 14), 900);
 }
 function drawPopCard(all) {
   if (!popCard) return;
@@ -1040,16 +1081,26 @@ function drawPopCard(all) {
 function closeAgent(instant) {
   const c = popCard;
   if (!c) return;
-  const from = box(c.root), g = c.group;
+  const g = c.group;
   if (c.root.contains($('pausepop'))) { closePause(); document.querySelector('main').append($('pausepop')); }
   c.ro.disconnect(); cancelAnimationFrame(c.pk.raf);
   popCard = null;
+  if (c.mode === 'panel') {
+    // the card fades out first, then the drawer closes and the crew glides back; sparks land in the agent's node
+    const done = () => { c.root.remove(); if (!popCard || popCard.mode !== 'panel') $('crewrow').classList.remove('with-panel'); };
+    if (instant || REDUCE()) return done();
+    const from = box(c.root);
+    c.root.animate([{ opacity: 1, translate: '0 0', filter: 'blur(0)' }, { opacity: 0, translate: '36px 0', filter: 'blur(8px)' }], { duration: 320, easing: 'ease-in', fill: 'forwards' })
+      .finished.then(() => { done(); homecoming(sky.nodes.get(g)?.ring, from, 262); });
+    return;
+  }
+  const from = box(c.root);
   $('agentpop').hidden = true; c.root.remove();
   if (!instant) homecoming(sky.nodes.get(g)?.ring, from, 262);
 }
 $('agentpop').addEventListener('click', (e) => { if (e.target === $('agentpop')) closeAgent(); });
 // touching the popup makes it yours: it stops closing or switching by itself
-$('agentpopbox').addEventListener('pointerdown', () => { if (popCard) popCard.auto = false; });
+for (const id of ['agentpopbox', 'livepanel']) $(id).addEventListener('pointerdown', () => { if (popCard) popCard.auto = false; });
 
 // An agent starts working: its popup opens by itself, the newest first. When the work is done it stays
 // AUTO_STAY so the result can be read, then floats back; another agent that started meanwhile takes its place.
@@ -1255,12 +1306,12 @@ function layoutFlow(c) {
   const cv = c.q.canvas, W = cv.clientWidth;
   if (!W) return;
   // wide: a zigzag with every label under its step; narrower: every other label goes above, so each gets twice the room; a phone: top to bottom
-  const v = W < 440, s = v ? 50 : W < 900 ? 54 : 68, last = NODES.length - 1, gap = v ? 0 : (W - 80 - s) / last, tight = !v && gap < 150;
+  const step = c.compact ? 62 : 86, v = W < 440 || !!c.compact, s = v ? (c.compact ? 44 : 50) : W < 900 ? 54 : 68, last = NODES.length - 1, gap = v ? 0 : (W - 80 - s) / last, tight = !v && gap < 150;
   const ZIG = tight ? [0, -14, 0, -14, 0, -14, 0, -14] : [0, -24, 0, 24, 0, -24, 0, 24];
-  const pts = NODES.map((_, i) => (v ? { x: 40, y: 40 + i * 86 } : { x: 40 + s / 2 + i * (W - 80 - s) / last, y: (tight ? 128 : 142) + ZIG[i] }));
+  const pts = NODES.map((_, i) => (v ? { x: 40, y: 40 + i * step } : { x: 40 + s / 2 + i * (W - 80 - s) / last, y: (tight ? 128 : 142) + ZIG[i] }));
   cv.classList.toggle('v', v); cv.classList.toggle('tight', tight);
   cv.style.setProperty('--gap', Math.floor(Math.min(150, (tight ? 2 : 1) * gap - 8)) + 'px');
-  cv.style.height = (v ? 40 + last * 86 + 50 : tight ? 222 : 284) + 'px';
+  cv.style.height = (v ? 40 + last * step + 50 : tight ? 222 : 284) + 'px';
   c.lay = { v, W, s, pts };
   c.q.nodes.replaceChildren(...NODES.map(([, ic], i) => {
     const n = el('div', { className: 'nd wait' });
