@@ -107,6 +107,9 @@
   .stage .nd .cog { background: linear-gradient(135deg, #7c3aed, #a78bfa); color: #fff; border-color: #0b0a18; }
   .agentpop { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: 24px 16px; background: rgba(4,3,12,.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
   .agentpop[hidden] { display: none; }
+  /* opened by itself: a floating card in the corner; the crew stays in view and can still be clicked */
+  .agentpop.dock { inset: auto 16px 16px auto; display: block; padding: 0; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; pointer-events: none; }
+  .agentpop.dock .agentpop-box { pointer-events: auto; width: min(660px, calc(100vw - 32px)); max-height: min(70vh, 700px); box-shadow: 0 30px 80px -20px rgba(0,0,0,.8), 0 0 0 1px rgba(167,139,250,.2); }
   .agentpop-box { width: min(1180px, 100%); max-height: calc(100vh - 48px); overflow: auto; grid-template-columns: minmax(0, 1fr); border-radius: 18px; overscroll-behavior: contain; }
 
   /* ---- the crew: a JARVIS-style HUD. Agents on a ring around an arc-reactor hub; spokes carry messages in; each fan is today's messages. ---- */
@@ -1021,7 +1024,8 @@ function showAgent(group, auto = false) {
   const fresh = !popCard;
   if (fresh) popCard = makeCard();
   popCard.group = group; popCard.auto = auto;
-  $('agentpop').hidden = false;
+  $('agentpop').hidden = false; $('agentpop').classList.toggle('dock', auto);
+  $('agentpopbox').setAttribute('aria-modal', auto ? 'false' : 'true');
   if (fresh) $('agentpopbox').replaceChildren(popCard.root);
   drawPopCard(roster());
   if (fresh) leap(popCard.root, from, 262);
