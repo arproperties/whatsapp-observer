@@ -72,53 +72,43 @@
   .live { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   /* ---- the stage: agents at work, big, with their whole pipeline ---- */
   .stage { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap: 18px; align-items: start; }
-  /* the stage wears the same HUD look as the crew: navy glass, thin cyan lines, corner brackets; amber while an agent works */
-  .stage .journey.glass { --c: #67e8f9; border-radius: 18px; border: 1px solid rgba(103,232,249,.24); backdrop-filter: blur(14px);
-    background: radial-gradient(70% 60% at 0% 0%, rgba(34,211,238,.09), transparent 60%), linear-gradient(180deg, rgba(6,20,32,.94), rgba(3,10,18,.94)); box-shadow: 0 24px 60px -30px rgba(34,211,238,.45); }
+  /* the stage wears the same HUD look as the crew: dark glass, thin purple lines, corner brackets; pink while an agent works (the site's own colours) */
+  .stage .journey.glass { --c: #a78bfa; border-radius: 18px; border: 1px solid rgba(167,139,250,.24); backdrop-filter: blur(14px);
+    background: radial-gradient(70% 60% at 0% 0%, rgba(167,139,250,.09), transparent 60%), linear-gradient(180deg, rgba(20,16,42,.94), rgba(11,9,26,.94)); box-shadow: 0 24px 60px -30px rgba(167,139,250,.45); }
   .stage .journey::after { content: ""; position: absolute; inset: 8px; pointer-events: none; opacity: .75; border-radius: 12px;
     background: linear-gradient(var(--c), var(--c)) 0 0 / 18px 1.5px, linear-gradient(var(--c), var(--c)) 0 0 / 1.5px 18px, linear-gradient(var(--c), var(--c)) 100% 100% / 18px 1.5px, linear-gradient(var(--c), var(--c)) 100% 100% / 1.5px 18px; background-repeat: no-repeat; }
-  .stage .journey:has(.focus.live) { --c: #fbbf24; border-color: rgba(251,191,36,.55) !important; animation: onair 2.8s ease-in-out infinite; }
-  @keyframes onair { 0%, 100% { box-shadow: 0 0 0 1px rgba(251,191,36,.25), 0 0 50px -16px rgba(251,191,36,.5); } 50% { box-shadow: 0 0 0 1px rgba(251,191,36,.45), 0 0 80px -10px rgba(251,191,36,.55); } }
+  .stage .journey:has(.focus.live) { --c: #f472b6; border-color: rgba(244,114,182,.55) !important; animation: onair 2.8s ease-in-out infinite; }
+  @keyframes onair { 0%, 100% { box-shadow: 0 0 0 1px rgba(244,114,182,.25), 0 0 50px -16px rgba(244,114,182,.5); } 50% { box-shadow: 0 0 0 1px rgba(244,114,182,.45), 0 0 80px -10px rgba(244,114,182,.55); } }
   .stage .focus { border-radius: 18px 18px 0 0; }
-  .stage .focus.live::before { background: linear-gradient(100deg, transparent 30%, rgba(251,191,36,.1) 50%, transparent 70%) 0 0 / 250% 100%; }
+  .stage .focus.live::before { background: linear-gradient(100deg, transparent 30%, rgba(244,114,182,.1) 50%, transparent 70%) 0 0 / 250% 100%; }
   .stage .fhead { position: relative; }
   .stage .journey:has([data-k=close]:not([hidden])) .fhead { padding-right: 46px; }
-  .stage [data-k=close] { position: absolute; top: 0; right: 0; width: 34px; height: 34px; font-size: 17px; border-radius: 10px; border-color: rgba(103,232,249,.3); background: rgba(103,232,249,.06); color: #a5f3fc; }
-  .stage .fmeta .label, .stage .flow > .label { color: #67e8f9; font-family: var(--mono); letter-spacing: .24em; }
-  .stage .focus.live .fmeta .label { color: #fbbf24; }
-  .stage .fmeta b { color: #ecfeff; } .stage .fmeta .muted { color: rgba(165,243,252,.6); }
-  .stage .focus .av { background: radial-gradient(circle at 50% 40%, rgba(34,211,238,.28), rgba(8,40,56,.9)) !important; border: 1.5px solid rgba(103,232,249,.6); color: #cffafe; font-family: var(--mono); box-shadow: 0 0 24px -4px rgba(34,211,238,.6), inset 0 0 14px rgba(34,211,238,.25); }
-  .stage .focus.live .av { border-color: rgba(251,191,36,.8); color: #fef3c7; background: radial-gradient(circle at 50% 40%, rgba(251,191,36,.3), rgba(56,36,8,.9)) !important; box-shadow: 0 0 26px -4px rgba(251,191,36,.7), inset 0 0 14px rgba(251,191,36,.25); }
-  .stage .state { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; background: rgba(103,232,249,.07); border-color: rgba(103,232,249,.3); color: #a5f3fc; }
-  .stage .focus.live .state { background: rgba(251,191,36,.12); border-color: rgba(251,191,36,.5); color: #fde68a; }
-  .stage .btn { border-color: rgba(103,232,249,.3); background: rgba(103,232,249,.06); color: #cffafe; }
-  .stage .btn:hover { background: rgba(103,232,249,.14); border-color: rgba(103,232,249,.6); }
-  .stage .btn.primary { border: 0; background: linear-gradient(135deg, #0e7490, #22d3ee); color: #02131b; }
-  .stage .why { border-top-color: rgba(103,232,249,.14); } .stage .journey .flow { border-top-color: rgba(103,232,249,.14); }
-  .stage .why p { color: #cfe9f1; } .stage .why p b { color: #ecfeff; }
-  .stage .bubble { background: rgba(103,232,249,.05); border-color: rgba(103,232,249,.18); } .stage .bubble .who { color: #67e8f9; }
-  .stage .draft { background: rgba(251,191,36,.06); border-color: rgba(251,191,36,.3); } .stage .draft.sent { background: rgba(103,232,249,.07); border-color: rgba(103,232,249,.4); }
-  .stage .chip { background: rgba(103,232,249,.08); color: #a5f3fc; }
-  .stage .canvas { border-color: rgba(103,232,249,.12); background: radial-gradient(circle at 1px 1px, rgba(103,232,249,.16) 1px, transparent 1.6px) 0 0 / 22px 22px, radial-gradient(70% 90% at 50% 45%, rgba(34,211,238,.07), transparent 70%), rgba(2,8,16,.7); }
-  .stage .nd .box { background: linear-gradient(160deg, #0a2232, #04101b); border-color: rgba(103,232,249,.3); color: #7fc8db; }
-  .stage .nd b { color: #dff7fd; } .stage .nd small { color: rgba(165,243,252,.55); }
-  .stage .nd em { background: #03101a; border-color: rgba(103,232,249,.25); color: #7fc8db; }
-  .stage .nd .pl, .stage .nd .pr { background: #03101a; border-color: rgba(103,232,249,.45); }
-  .stage .nd.done .box { border-color: rgba(103,232,249,.85); color: #cffafe; box-shadow: 0 0 0 5px rgba(34,211,238,.07), 0 16px 34px -14px rgba(34,211,238,.55); }
-  .stage .nd.done .badge { background: #22d3ee; } .stage .nd.done .pl, .stage .nd.done .pr { border-color: rgba(103,232,249,.9); }
-  .stage .nd.now .box { color: #fff; background: linear-gradient(160deg, #3d2a07, #1a1003); box-shadow: 0 0 0 6px rgba(251,191,36,.12), 0 0 46px rgba(251,191,36,.5); }
-  .stage .nd.now .box::before { background: conic-gradient(from var(--spin), #fbbf24, #22d3ee, #fbbf24); }
-  .stage .nd.now b { color: #fde68a; } .stage .nd.now em { border-color: rgba(251,191,36,.5); color: #fde68a; }
-  .stage .nd .cog { background: linear-gradient(135deg, #0e7490, #22d3ee); color: #02131b; border-color: #03101a; }
-  .stage .w { stroke: rgba(103,232,249,.18); } .stage .w.done { stroke: rgba(103,232,249,.8); filter: drop-shadow(0 0 4px rgba(34,211,238,.6)); }
-  .stage .w.cut { stroke: rgba(103,232,249,.35); } .stage .w.live { stroke: #fbbf24; filter: drop-shadow(0 0 6px rgba(251,191,36,.9)); }
-  .stage .packet { box-shadow: 0 0 14px 5px rgba(251,191,36,.85); } .stage .packet span { background: linear-gradient(135deg, #b45309, #f59e0b); }
-  .stage .bub.in { background: rgba(5,24,36,.95); border-color: rgba(103,232,249,.3); } .stage .bub.in i { color: #67e8f9; }
-  .stage .bub.out { background: linear-gradient(135deg, rgba(6,40,52,.96), rgba(4,26,40,.96)); border-color: rgba(103,232,249,.6); } .stage .bub.out i { color: #a5f3fc; }
-  .calm { border-color: rgba(103,232,249,.25); background: radial-gradient(60% 80% at 50% 40%, rgba(34,211,238,.08), transparent 70%), rgba(3,8,18,.6); }
-  .calm .radar::before, .calm .radar::after { border-color: rgba(103,232,249,.55); }
-  .calm .core { background: radial-gradient(circle at 40% 35%, #a5f3fc, #22d3ee 45%, #0e7490 90%); box-shadow: 0 0 40px rgba(34,211,238,.7); }
-  .calm b { color: #ecfeff; } .calm span { color: rgba(165,243,252,.6); }
+  .stage [data-k=close] { position: absolute; top: 0; right: 0; width: 34px; height: 34px; font-size: 17px; border-radius: 10px; border-color: rgba(167,139,250,.3); background: rgba(167,139,250,.06); color: #c4b5fd; }
+  .stage .fmeta .label, .stage .flow > .label { color: #a78bfa; font-family: var(--mono); letter-spacing: .24em; }
+  .stage .focus.live .fmeta .label { color: #f472b6; }
+  .stage .fmeta b { color: #f5f3ff; } .stage .fmeta .muted { color: rgba(196,181,253,.6); }
+  .stage .focus .av { background: radial-gradient(circle at 50% 40%, rgba(167,139,250,.28), rgba(40,24,80,.9)) !important; border: 1.5px solid rgba(167,139,250,.6); color: #ddd6fe; font-family: var(--mono); box-shadow: 0 0 24px -4px rgba(167,139,250,.6), inset 0 0 14px rgba(167,139,250,.25); }
+  .stage .focus.live .av { border-color: rgba(244,114,182,.8); color: #fce7f3; background: radial-gradient(circle at 50% 40%, rgba(244,114,182,.3), rgba(60,20,60,.9)) !important; box-shadow: 0 0 26px -4px rgba(244,114,182,.7), inset 0 0 14px rgba(244,114,182,.25); }
+  .stage .state { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; background: rgba(167,139,250,.07); border-color: rgba(167,139,250,.3); color: #c4b5fd; }
+  .stage .focus.live .state { background: rgba(244,114,182,.12); border-color: rgba(244,114,182,.5); color: #f9a8d4; }
+  .stage .btn { border-color: rgba(167,139,250,.3); background: rgba(167,139,250,.06); color: #ddd6fe; }
+  .stage .btn:hover { background: rgba(167,139,250,.14); border-color: rgba(167,139,250,.6); }
+  .stage .btn.primary { border: 0; background: linear-gradient(135deg, #7c3aed, #a78bfa); color: #fff; }
+  .stage .why { border-top-color: rgba(167,139,250,.14); } .stage .journey .flow { border-top-color: rgba(167,139,250,.14); }
+  .stage .why p { color: #dcd8f5; } .stage .why p b { color: #f5f3ff; }
+  .stage .bubble { background: rgba(167,139,250,.05); border-color: rgba(167,139,250,.18); } .stage .bubble .who { color: #a78bfa; }
+  .stage .draft { background: rgba(244,114,182,.06); border-color: rgba(244,114,182,.3); } .stage .draft.sent { background: rgba(167,139,250,.07); border-color: rgba(167,139,250,.4); }
+  .stage .chip { background: rgba(167,139,250,.08); color: #c4b5fd; }
+  .stage .canvas { border-color: rgba(167,139,250,.12); background: radial-gradient(circle at 1px 1px, rgba(167,139,250,.16) 1px, transparent 1.6px) 0 0 / 22px 22px, radial-gradient(70% 90% at 50% 45%, rgba(167,139,250,.07), transparent 70%), rgba(6,5,15,.7); }
+  .stage .nd .box { background: linear-gradient(160deg, #211c40, #110e24); border-color: rgba(167,139,250,.3); color: #b8b3da; }
+  .stage .nd b { color: #ede9fe; } .stage .nd small { color: rgba(196,181,253,.55); }
+  .stage .nd em { background: #0b0a18; border-color: rgba(167,139,250,.25); color: #b8b3da; }
+  .stage .nd .pl, .stage .nd .pr { background: #0b0a18; border-color: rgba(167,139,250,.45); }
+  .stage .nd .cog { background: linear-gradient(135deg, #7c3aed, #a78bfa); color: #fff; border-color: #0b0a18; }
+  .calm { border-color: rgba(167,139,250,.25); background: radial-gradient(60% 80% at 50% 40%, rgba(167,139,250,.08), transparent 70%), rgba(6,5,15,.6); }
+  .calm .radar::before, .calm .radar::after { border-color: rgba(167,139,250,.55); }
+  .calm .core { background: radial-gradient(circle at 40% 35%, #c4b5fd, #a78bfa 45%, #7c3aed 90%); box-shadow: 0 0 40px rgba(167,139,250,.7); }
+  .calm b { color: #f5f3ff; } .calm span { color: rgba(196,181,253,.6); }
   /* nobody at work: a quiet radar */
   .calm { grid-column: 1 / -1; position: relative; min-height: 230px; border-radius: 24px; border: 1px dashed var(--stroke-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; overflow: hidden; text-align: center; padding: 28px 16px; background: radial-gradient(60% 80% at 50% 40%, rgba(167,139,250,.08), transparent 70%); }
   .calm .radar { position: relative; width: 70px; height: 70px; display: grid; place-items: center; }
@@ -130,12 +120,12 @@
 
   /* ---- the crew: a JARVIS-style HUD. Agents on a ring around an arc-reactor hub; spokes carry messages in; each fan is today's messages. ---- */
   #cardsearch { width: min(280px, 100%); min-height: 36px; padding: 6px 12px; margin-left: auto; }
-  .sky { --c: #67e8f9; --c2: rgba(103,232,249,.5); position: relative; border-radius: 22px; border: 1px solid rgba(103,232,249,.22); overflow: hidden; isolation: isolate;
-    background: radial-gradient(42% 52% at 50% 50%, rgba(34,211,238,.16), transparent 70%), radial-gradient(circle at 1px 1px, rgba(103,232,249,.08) 1px, transparent 1.4px) 0 0 / 26px 26px, #030812;
-    box-shadow: 0 0 0 1px rgba(103,232,249,.05) inset, 0 30px 80px -30px rgba(34,211,238,.35); }
+  .sky { --c: #a78bfa; --c2: rgba(167,139,250,.5); position: relative; border-radius: 22px; border: 1px solid rgba(167,139,250,.22); overflow: hidden; isolation: isolate;
+    background: radial-gradient(42% 52% at 50% 50%, rgba(167,139,250,.16), transparent 70%), radial-gradient(circle at 1px 1px, rgba(167,139,250,.08) 1px, transparent 1.4px) 0 0 / 26px 26px, #07051a;
+    box-shadow: 0 0 0 1px rgba(167,139,250,.05) inset, 0 30px 80px -30px rgba(167,139,250,.35); }
   /* scanlines and a slow scan bar */
   .sky::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
-    background: linear-gradient(180deg, transparent 0 46%, rgba(103,232,249,.07) 50%, transparent 54% 100%) 0 0 / 100% 220%, repeating-linear-gradient(0deg, rgba(103,232,249,.03) 0 1px, transparent 1px 3px);
+    background: linear-gradient(180deg, transparent 0 46%, rgba(167,139,250,.07) 50%, transparent 54% 100%) 0 0 / 100% 220%, repeating-linear-gradient(0deg, rgba(167,139,250,.03) 0 1px, transparent 1px 3px);
     animation: scan 7s linear infinite; }
   /* HUD corner brackets */
   .sky::after { content: ""; position: absolute; inset: 12px; z-index: 2; pointer-events: none; opacity: .8;
@@ -146,8 +136,8 @@
   @keyframes scan { from { background-position: 0 100%, 0 0; } to { background-position: 0 -120%, 0 0; } }
   .sky svg { position: relative; z-index: 1; display: block; width: 100%; height: min(80vh, 860px); min-height: 340px; }
   .sky > .muted { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; }
-  .hudtxt { position: absolute; z-index: 3; pointer-events: none; font: 11px/1.6 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: rgba(165,243,252,.75); }
-  .hudtxt b { color: #ecfeff; font-weight: 600; } .hudtxt i { font-style: normal; color: #fbbf24; }
+  .hudtxt { position: absolute; z-index: 3; pointer-events: none; font: 11px/1.6 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: rgba(196,181,253,.75); }
+  .hudtxt b { color: #f5f3ff; font-weight: 600; } .hudtxt i { font-style: normal; color: #f472b6; }
   .hudtxt.h-tl { top: 22px; left: 30px; } .hudtxt.h-tr { top: 22px; right: 30px; text-align: right; } .hudtxt.h-bl { bottom: 22px; left: 30px; } .hudtxt.h-br { bottom: 22px; right: 30px; text-align: right; }
   @media (max-width: 700px) {
     .hudtxt { font-size: 9.5px; letter-spacing: .1em; } .hudtxt.h-tl, .hudtxt.h-bl { left: 20px; } .hudtxt.h-tr { right: 20px; }
@@ -157,55 +147,55 @@
   /* HUD rings, ticks and the radar sweep */
   .sky .spin { transform-box: view-box; transform-origin: 50% 50%; animation: spin-slow var(--sp, 60s) linear infinite; }
   .sky .spin.rev { animation-direction: reverse; }
-  .sky .orbit { fill: none; stroke: rgba(103,232,249,.16); stroke-width: 1; }
-  .sky .arc { fill: none; stroke: rgba(103,232,249,.5); stroke-width: 1.4; }
-  .sky .arc.thick { stroke-width: 9; stroke: rgba(103,232,249,.32); }
-  .sky .arc.faint { stroke: rgba(103,232,249,.2); }
-  .sky .ticks line { stroke: rgba(103,232,249,.35); stroke-width: 1; } .sky .ticks line.big { stroke: rgba(103,232,249,.75); stroke-width: 1.6; }
-  .sky .deg { fill: rgba(103,232,249,.55); font: 10px var(--mono); letter-spacing: .15em; text-anchor: middle; dominant-baseline: central; }
+  .sky .orbit { fill: none; stroke: rgba(167,139,250,.16); stroke-width: 1; }
+  .sky .arc { fill: none; stroke: rgba(167,139,250,.5); stroke-width: 1.4; }
+  .sky .arc.thick { stroke-width: 9; stroke: rgba(167,139,250,.32); }
+  .sky .arc.faint { stroke: rgba(167,139,250,.2); }
+  .sky .ticks line { stroke: rgba(167,139,250,.35); stroke-width: 1; } .sky .ticks line.big { stroke: rgba(167,139,250,.75); stroke-width: 1.6; }
+  .sky .deg { fill: rgba(167,139,250,.55); font: 10px var(--mono); letter-spacing: .15em; text-anchor: middle; dominant-baseline: central; }
   .sky .sweep { fill: url(#sweepg); }
   /* the agents */
-  .sky .n { --h: 190; cursor: pointer; transition: opacity .4s; }
-  .sky .n.live { --h: 40; }
+  .sky .n { --h: 258; cursor: pointer; transition: opacity .4s; }
+  .sky .n.live { --h: 330; }
   .sky .spoke { stroke: hsl(var(--h) 90% 66% / .22); stroke-width: 1.1; stroke-dasharray: 2 5; transition: stroke .4s; }
   .sky .fan line { stroke: hsl(var(--h) 90% 70% / .22); stroke-width: .8; }
   .sky .fan circle { fill: hsl(var(--h) 100% 88%); }
-  .sky .fan circle.new { fill: #fbbf24; }
-  .sky .ring { fill: #04101c; stroke: hsl(var(--h) 90% 62%); stroke-width: 1.8; transition: stroke-width .3s, fill .4s; }
+  .sky .fan circle.new { fill: #f472b6; }
+  .sky .ring { fill: #0b0a18; stroke: hsl(var(--h) 90% 62%); stroke-width: 1.8; transition: stroke-width .3s, fill .4s; }
   .sky .ring2 { fill: none; stroke: hsl(var(--h) 90% 62% / .45); stroke-width: 1; stroke-dasharray: 3 4; }
   .sky .num { fill: hsl(var(--h) 100% 90%); font: 600 12px var(--mono); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-  .sky .lbl { fill: #a5f3fc; font: 600 12.5px var(--mono); letter-spacing: .22em; text-transform: uppercase; transition: fill .3s; }
-  .sky .sub { fill: rgba(165,243,252,.5); font: 10.5px var(--mono); letter-spacing: .06em; }
+  .sky .lbl { fill: #c4b5fd; font: 600 12.5px var(--mono); letter-spacing: .22em; text-transform: uppercase; transition: fill .3s; }
+  .sky .sub { fill: rgba(196,181,253,.5); font: 10.5px var(--mono); letter-spacing: .06em; }
   .sky .n .hit { fill: transparent; }
   .sky .n:hover .ring, .sky .n:focus-visible .ring { stroke-width: 3; fill: hsl(var(--h) 80% 14%); }
-  .sky .n:hover .lbl { fill: #ecfeff; } .sky .n:hover .spoke { stroke: hsl(var(--h) 90% 70% / .8); stroke-dasharray: none; }
+  .sky .n:hover .lbl { fill: #f5f3ff; } .sky .n:hover .spoke { stroke: hsl(var(--h) 90% 70% / .8); stroke-dasharray: none; }
   .sky .n:focus { outline: none; }
-  .sky .off .ring { stroke: #2c4a5e; } .sky .off .ring2 { stroke: rgba(70,110,135,.3); } .sky .off .spoke { stroke: rgba(70,110,135,.2); }
-  .sky .off .num, .sky .off .lbl { fill: #5d8197; } .sky .off .sub { fill: rgba(93,129,151,.7); } .sky .off .fan circle { fill: #4f7287; } .sky .off .fan line { stroke: rgba(79,114,135,.25); }
+  .sky .off .ring { stroke: #3a3560; } .sky .off .ring2 { stroke: rgba(154,149,189,.3); } .sky .off .spoke { stroke: rgba(154,149,189,.2); }
+  .sky .off .num, .sky .off .lbl { fill: #7d78a3; } .sky .off .sub { fill: rgba(125,120,163,.7); } .sky .off .fan circle { fill: #6a6590; } .sky .off .fan line { stroke: rgba(106,101,144,.25); }
   .sky .halo { fill: none; stroke: hsl(var(--h) 95% 62%); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
   .sky .live .halo { animation: halo 1.5s ease-out infinite; } .sky .live .halo + .halo { animation-delay: .75s; }
   .sky .live .ring { fill: hsl(var(--h) 80% 14%); stroke-width: 2.6; }
   .sky .live .spoke { stroke: hsl(var(--h) 95% 62% / .85); stroke-width: 1.8; stroke-dasharray: none; }
-  .sky .live .lbl { fill: #fde68a; } .sky .live .sub { fill: #fbbf24; }
+  .sky .live .lbl { fill: #f9a8d4; } .sky .live .sub { fill: #f472b6; }
   .sky .pk { fill: hsl(var(--h) 100% 78%); }
   .sky .n.dim { opacity: .1; }
   /* the hub: an arc reactor */
   .sky .dust { transform-box: view-box; transform-origin: 50% 50%; animation: spin-slow 100s linear infinite; }
   .sky .dust.b { animation-duration: 160s; animation-direction: reverse; }
-  .sky .dust circle { fill: #a5f3fc; animation: twinkle 3.4s ease-in-out infinite; }
-  .sky .core { fill: url(#hubglow); stroke: rgba(103,232,249,.55); stroke-width: 1.5; }
-  .sky .core2 { fill: none; stroke: rgba(103,232,249,.25); stroke-width: 1; }
+  .sky .dust circle { fill: #c4b5fd; animation: twinkle 3.4s ease-in-out infinite; }
+  .sky .core { fill: url(#hubglow); stroke: rgba(167,139,250,.55); stroke-width: 1.5; }
+  .sky .core2 { fill: none; stroke: rgba(167,139,250,.25); stroke-width: 1; }
   .sky .hub.flash .core { animation: hubflash .8s ease-out; }
-  .sky .hubl { fill: #67e8f9; font: 600 10.5px var(--mono); letter-spacing: .34em; text-anchor: middle; }
-  .sky .hubn { fill: #ecfeff; font: 700 64px var(--display); letter-spacing: -.02em; text-anchor: middle; dominant-baseline: central; }
-  .sky .hubs { fill: rgba(165,243,252,.6); font: 10.5px var(--mono); letter-spacing: .14em; text-anchor: middle; text-transform: uppercase; }
+  .sky .hubl { fill: #a78bfa; font: 600 10.5px var(--mono); letter-spacing: .34em; text-anchor: middle; }
+  .sky .hubn { fill: #f5f3ff; font: 700 64px var(--display); letter-spacing: -.02em; text-anchor: middle; dominant-baseline: central; }
+  .sky .hubs { fill: rgba(196,181,253,.6); font: 10.5px var(--mono); letter-spacing: .14em; text-anchor: middle; text-transform: uppercase; }
   @keyframes halo { from { scale: 1; opacity: .9; } to { scale: 2.7; opacity: 0; } }
   @keyframes spin-slow { to { rotate: 360deg; } }
   @keyframes twinkle { 50% { opacity: .12; } }
-  @keyframes hubflash { 0% { stroke: #fbbf24; stroke-width: 7; } 100% { stroke: rgba(103,232,249,.55); stroke-width: 1.5; } }
+  @keyframes hubflash { 0% { stroke: #f472b6; stroke-width: 7; } 100% { stroke: rgba(167,139,250,.55); stroke-width: 1.5; } }
   /* the moves between the crew and the stage */
-  .spark { position: fixed; z-index: 60; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; pointer-events: none; background: hsl(var(--h, 190) 95% 74%); box-shadow: 0 0 12px hsl(var(--h, 190) 95% 62%); }
-  .flyback { position: fixed; z-index: 55; pointer-events: none; border-radius: 20px; border: 1px solid rgba(103,232,249,.6); background: rgba(4,24,36,.85); box-shadow: 0 30px 60px -20px rgba(34,211,238,.6); }
+  .spark { position: fixed; z-index: 60; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; pointer-events: none; background: hsl(var(--h, 280) 95% 74%); box-shadow: 0 0 12px hsl(var(--h, 280) 95% 62%); }
+  .flyback { position: fixed; z-index: 55; pointer-events: none; border-radius: 20px; border: 1px solid rgba(167,139,250,.6); background: rgba(36,24,64,.85); box-shadow: 0 30px 60px -20px rgba(167,139,250,.6); }
   .railhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 0 6px; }
   .raillist { position: relative; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin: 0 -4px; padding: 2px 4px; }
   .ag { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 1px 11px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 16px; border: 1px solid transparent; background: none; transition: background .3s, border-color .3s; }
@@ -1053,7 +1043,7 @@ function drawCards() {
   const wasCard = new Map([...cards].map(([k, c]) => [k, box(c.root)]));
   drawStage(up, fromNode, wasCard);
   drawSky(all, q, new Set(up.map((r) => r.group)));
-  for (const [g, from] of leaving) homecoming(sky.nodes.get(g)?.ring, from, 190);
+  for (const [g, from] of leaving) homecoming(sky.nodes.get(g)?.ring, from, 262);
 }
 
 let calm = null;
@@ -1072,7 +1062,7 @@ function drawStage(up, fromOrb, was) {
   if (kids.some((e, i) => st.children[i] !== e) || st.children.length !== kids.length) st.replaceChildren(...kids);
   for (const c of want) {
     drawCard(c);
-    if (c.fresh) { c.fresh = false; leap(c.root, fromOrb.get(c.group), isLive(c.j) ? 42 : 190); }
+    if (c.fresh) { c.fresh = false; leap(c.root, fromOrb.get(c.group), isLive(c.j) ? 330 : 262); }
     else glide(c.root, was.get(c.group));
   }
 }
@@ -1098,14 +1088,14 @@ function buildSky(rows, wide) {
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Your agents around the hub' });
   const glow = svgEl('filter', { id: 'glow', x: '-50%', y: '-50%', width: '200%', height: '200%' }, [svgEl('feGaussianBlur', { stdDeviation: '4', result: 'b' }), svgEl('feMerge', {}, [svgEl('feMergeNode', { in: 'b' }), svgEl('feMergeNode', { in: 'SourceGraphic' })])]);
   svg.append(svgEl('defs', {}, [
-    svgEl('radialGradient', { id: 'hubglow' }, [svgEl('stop', { offset: '0%', 'stop-color': '#0e4b5e' }), svgEl('stop', { offset: '55%', 'stop-color': '#062433' }), svgEl('stop', { offset: '100%', 'stop-color': '#020c16' })]),
-    svgEl('linearGradient', { id: 'sweepg', x1: '0', y1: '0', x2: '1', y2: '0' }, [svgEl('stop', { offset: '0%', 'stop-color': '#22d3ee', 'stop-opacity': '0' }), svgEl('stop', { offset: '100%', 'stop-color': '#22d3ee', 'stop-opacity': '.28' })]),
+    svgEl('radialGradient', { id: 'hubglow' }, [svgEl('stop', { offset: '0%', 'stop-color': '#3b1f6e' }), svgEl('stop', { offset: '55%', 'stop-color': '#1a0f3a' }), svgEl('stop', { offset: '100%', 'stop-color': '#0a0618' })]),
+    svgEl('linearGradient', { id: 'sweepg', x1: '0', y1: '0', x2: '1', y2: '0' }, [svgEl('stop', { offset: '0%', 'stop-color': '#a78bfa', 'stop-opacity': '0' }), svgEl('stop', { offset: '100%', 'stop-color': '#a78bfa', 'stop-opacity': '.28' })]),
     glow]));
   // the HUD: a radar sweep, tick rings and arcs turning at different speeds
   const hud = svgEl('g');
   const sweepA = Math.PI / 5, sw = R - 40;
   const wedge = svgEl('g', { class: 'spin' }); wedge.style.setProperty('--sp', '7s');
-  wedge.append(svgEl('path', { class: 'sweep', d: `M${cx} ${cy} L${cx + sw} ${cy} A${sw} ${sw} 0 0 0 ${cx + sw * Math.cos(-sweepA)} ${cy + sw * Math.sin(-sweepA)} Z` }), svgEl('line', { x1: cx, y1: cy, x2: cx + sw, y2: cy, stroke: 'rgba(103,232,249,.55)', 'stroke-width': '1.2' }));
+  wedge.append(svgEl('path', { class: 'sweep', d: `M${cx} ${cy} L${cx + sw} ${cy} A${sw} ${sw} 0 0 0 ${cx + sw * Math.cos(-sweepA)} ${cy + sw * Math.sin(-sweepA)} Z` }), svgEl('line', { x1: cx, y1: cy, x2: cx + sw, y2: cy, stroke: 'rgba(167,139,250,.55)', 'stroke-width': '1.2' }));
   const tickRing = (rad, n, len, cls, sp, rev) => {
     const g = svgEl('g', { class: 'ticks spin' + (rev ? ' rev' : '') }); g.style.setProperty('--sp', sp);
     for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2, big = i % (n / 12) === 0, l = big ? len * 2 : len;
