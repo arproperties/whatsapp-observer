@@ -59,8 +59,6 @@ export function booksContent({ known, context, fresh, files }) {
   return out;
 }
 
-// A top-up of a fuel account or card belongs to no single project, so none is asked for.
-const isTopUp = (t) => t.kind === 'expense' && /\btop[\s-]?up\b/i.test(t.purpose);
 // What the accountant still needs. A requested payment is not chased: it isn't paid yet.
 export function missing(t) {
   const out = [], need = (ok, what) => { if (!ok) out.push(what); };
@@ -71,13 +69,13 @@ export function missing(t) {
   need(t.date, 'payment date');
   if (t.kind !== 'transfer') need(t.company, 'which company');
   need(t.account, t.kind === 'income' ? 'account it was received in' : 'account or card used');
-  if (t.kind !== 'transfer' && !isTopUp(t)) need(t.project, t.kind === 'expense' ? 'project or building' : 'unit or building');
+  // The project or building is kept when the chat shows it, but never asked for.
   need(t.proof, 'payment proof');
   if (t.kind === 'expense') need(t.invoice !== 'missing', 'tax invoice');
   return out;
 }
 const money = (t) => (t.amount > 0 ? `${t.currency || 'AED'} ${t.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Payment');
-const oneLine = (s, max) => String(s || '').replace(/\s+/g, ' ').replace(/@\d+/g, '').replace(/\s*\([^)]*\)?/g, '').trim().replace(new RegExp(`^(.{1,${max}})(?:[\\s,(].*)?$`), '$1').slice(0, max).replace(/[\s,(:-]+$/, '');
+const oneLine = (s, max) => String(s || '').replace(/\s+/g, ' ').replace(/@\d+/g, '').replace(/\s*\([^)]*\)?/g, '').trim().replace(new RegExp(`^(.{1,${max}})(?:[\\s,(].*)?$`), '$1').slice(0, max).replace(/[\s,(:-]+$/, '').replace(/(?:[\s,:;-]+(?:and|or|of|for|to|with|&))+$/i, '').replace(/[\s,(:;-]+$/, '');
 const about = (t) => [money(t), oneLine(t.party, 60) && `${t.kind === 'income' ? 'from' : 'to'} ${oneLine(t.party, 60)}`, oneLine(t.purpose, 40) && `for ${oneLine(t.purpose, 40)}`].filter(Boolean).join(' ');
 const list = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0]);
 export function question(due) {

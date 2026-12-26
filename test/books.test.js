@@ -42,15 +42,17 @@ test('an answer that arrives first completes the transaction, and nothing is ask
   assert.equal(r.transactions(J).length, 1); assert.deepEqual(r.transactions(J)[0].missing, []); assert.equal(r.transactions(J)[0].sources.length, 2);
   await later(30); assert.equal(sent.length, 0);
 });
-test('a fuel or card top-up needs no project, but still a tax invoice', () => {
-  for (const purpose of ['Fuel account top-up', 'Card Top up', 'Toll topup']) assert.deepEqual(missing(tx({ purpose, project: '' })), ['tax invoice']);
-  assert.deepEqual(missing(tx({ purpose: 'Diesel for generator', project: '' })), ['project or building', 'tax invoice']);
-  assert.deepEqual(missing(tx({ kind: 'income', purpose: 'Rent top-up', project: '' })), ['unit or building']);
+test('the project or building is never asked for', () => {
+  for (const purpose of ['Fuel account top-up', 'Diesel for generator', 'Full and final settlement: salary and leave']) assert.deepEqual(missing(tx({ purpose, project: '' })), ['tax invoice']);
+  assert.deepEqual(missing(tx({ kind: 'income', purpose: 'Rent', project: '', invoice: 'not_needed' })), []);
+});
+test('a long purpose is not cut off after "and"', () => {
+  assert.equal(question([tx({ party: 'Syed Ali', purpose: 'Full and final settlement: salary and leave' })]), 'Accounts check: AED 100.00 to Syed Ali for Full and final settlement: salary\nPlease send the tax invoice.');
 });
 test('several payments are asked about in one message', async () => {
   const { sent, post, read, later } = setup({ found: [tx(), tx({ party: 'Other Supplier', amount: 2500, purpose: 'Water', project: '' })] }); post(); await read();
   await later(12); assert.equal(sent.length, 1);
-  assert.match(sent[0], /1\. AED 100\.00 to Sample Supplier .*: tax invoice\n2\. AED 2,500\.00 to Other Supplier for Water: project or building and tax invoice/);
+  assert.match(sent[0], /1\. AED 100\.00 to Sample Supplier .*: tax invoice\n2\. AED 2,500\.00 to Other Supplier for Water: tax invoice/);
 });
 test('asking off: only the list; switching it on does not ask about old ones', async () => {
   const { r, sent, post, read, later } = setup({ ask: false }); post(); await read(); await later(12);
@@ -79,7 +81,7 @@ test('a failed read is shown as a problem; a failed question is not sent twice',
 test('what counts as missing', () => {
   assert.deepEqual(missing(tx({ status: 'requested', account: '', proof: false })), []);
   assert.deepEqual(missing(tx({ kind: 'transfer', company: '', project: '', purpose: '' })), []);
-  assert.deepEqual(missing(tx({ kind: 'income', project: '', invoice: 'not_needed' })), ['unit or building']);
+  assert.deepEqual(missing(tx({ kind: 'income', project: '', invoice: 'not_needed' })), []);
   assert.ok(!question([tx({ party: '@971500000000 Ali\nX' })]).includes('@'));
 });
 test('a file Claude refuses does not lose the messages', async () => {

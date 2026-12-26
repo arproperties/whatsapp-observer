@@ -87,7 +87,7 @@ Recent messages, sender names and pictures of a group with AI on, and the last w
 
 **Check transactions** (per group, off by default) changes the agent's job: instead of replying, it reads the group's messages, pictures and PDFs and keeps a list of expenses, income, own transfers and refunds in the group's **Transactions** tab. It reads after 45 quiet seconds (at most 4 minutes), and only while AI replies are on. An invoice, its bank proof and "paid" become one transaction. Other talk adds nothing.
 
-The AI only reads; `books.js` decides what is missing. Every paid transaction needs amount, date, party, purpose, company, account, project (not for fuel or card top-ups) and payment proof; an expense also needs a tax invoice (not for salaries, government and utility payments). Own transfers need less, and unpaid requests are not chased. The group's rules can change what the AI looks for, for example names of companies or which payments need no invoice.
+The AI only reads; `books.js` decides what is missing. Every paid transaction needs amount, date, party, purpose, company, account and payment proof (the project or building is recorded when shown, never asked for); an expense also needs a tax invoice (not for salaries, government and utility payments). Own transfers need less, and unpaid requests are not chased. The group's rules can change what the AI looks for, for example names of companies or which payments need no invoice.
 
 **Ask in the group for missing details** (off by default) sends one message for up to 5 transactions after 10 quiet minutes, at most every 30 minutes, once per transaction. Switching it on never asks about what is already on the list. Nothing is posted to any other system.
 
