@@ -105,6 +105,9 @@
   .stage .nd em { background: #0b0a18; border-color: rgba(167,139,250,.25); color: #b8b3da; }
   .stage .nd .pl, .stage .nd .pr { background: #0b0a18; border-color: rgba(167,139,250,.45); }
   .stage .nd .cog { background: linear-gradient(135deg, #7c3aed, #a78bfa); color: #fff; border-color: #0b0a18; }
+  .agentpop { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: 24px 16px; background: rgba(4,3,12,.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .agentpop[hidden] { display: none; }
+  .agentpop-box { width: min(1180px, 100%); max-height: calc(100vh - 48px); overflow: auto; grid-template-columns: minmax(0, 1fr); border-radius: 18px; overscroll-behavior: contain; }
   .calm { border-color: rgba(167,139,250,.25); background: radial-gradient(60% 80% at 50% 40%, rgba(167,139,250,.08), transparent 70%), rgba(6,5,15,.6); }
   .calm .radar::before, .calm .radar::after { border-color: rgba(167,139,250,.55); }
   .calm .core { background: radial-gradient(circle at 40% 35%, #c4b5fd, #a78bfa 45%, #7c3aed 90%); box-shadow: 0 0 40px rgba(167,139,250,.7); }
@@ -523,6 +526,9 @@
     </div>
   </div>
 </template>
+
+<!-- an agent you click in the crew opens here, over the page -->
+<div class="agentpop" id="agentpop" hidden><div class="stage agentpop-box" id="agentpopbox" role="dialog" aria-modal="true" aria-label="Agent"></div></div>
 
 <div class="scrim" id="scrim"></div>
 
@@ -966,17 +972,18 @@ function roster() {
 }
 // On stage: agents at work, then for a little while after they finish (so the result can be read), and any agent you clicked.
 // Messages the AI never worked on (AI off, small talk, a person writing) don't bring an agent up.
-const STAY_MS = 25000, QUIET_OUT = ['logged', 'skipped', 'person'], pinned = new Set();
-const staged = (r, now) => isLive(r.j) || pinned.has(r.group) || (!!r.j && !QUIET_OUT.includes(r.j.outcome) && now - endOf(r.j) < STAY_MS);
+const STAY_MS = 25000, QUIET_OUT = ['logged', 'skipped', 'person'];
+const staged = (r, now) => isLive(r.j) || (!!r.j && !QUIET_OUT.includes(r.j.outcome) && now - endOf(r.j) < STAY_MS);
 
 const cards = new Map(); // group -> its card on the stage
 function makeCard() {
   const root = $('cardtpl').content.firstElementChild.cloneNode(true), q = {};
   root.querySelectorAll('[data-k]').forEach((e) => { q[e.dataset.k] = e; });
   const c = { root, q, j: null, lay: null, pk: { wire: -1, raf: 0 } };
-  q.open.onclick = () => c.group && pick(c.group);
-  q.answer.onclick = () => c.group && pick(c.group, true);
-  q.close.onclick = () => { pinned.delete(c.group); drawCards(); };
+  // from the popup, the group panel opens in its place
+  q.open.onclick = () => { const g = c.group; if (c === popCard) closeAgent(true); if (g) pick(g); };
+  q.answer.onclick = () => { const g = c.group; if (c === popCard) closeAgent(true); if (g) pick(g, true); };
+  q.close.onclick = () => closeAgent();
   root.addEventListener('mouseenter', () => { const l = root.querySelector('.flow > .label'); if (l) window.fx?.scramble(l, 500); });
   c.ro = new ResizeObserver(() => { const W = q.canvas.clientWidth; if (!c.lay || Math.abs(W - c.lay.W) > 2) layoutFlow(c); });
   c.ro.observe(q.canvas);
@@ -1032,10 +1039,9 @@ function homecoming(target, from, h) {
 
 function drawCards() {
   const now = Date.now(), all = roster(), q = $('cardsearch').value.trim().toLowerCase();
-  for (const g of pinned) if (!all.some((r) => r.group === g)) pinned.delete(g);
   const up = all.filter((r) => staged(r, now)).sort((x, y) => (!!isLive(y.j) - !!isLive(x.j)) || ((y.j?.at || 0) - (x.j?.at || 0)));
   const nLive = up.filter((r) => isLive(r.j)).length;
-  $('mapsub').textContent = nLive ? `${nLive} agent${nLive > 1 ? 's' : ''} working now` : up.length && up.every((r) => pinned.has(r.group)) ? 'The agent you picked' : up.length ? 'Just finished' : linked ? 'Nobody is working · the next message wakes an agent up' : 'Link WhatsApp to start';
+  $('mapsub').textContent = nLive ? `${nLive} agent${nLive > 1 ? 's' : ''} working now` : up.length ? 'Just finished' : linked ? 'Nobody is working · the next message wakes an agent up' : 'Link WhatsApp to start';
   $('docksub').textContent = all.length ? `${all.length} agent${all.length > 1 ? 's' : ''} · each fan is today's messages · click one to see its last journey` : '';
   // where everything is before it moves
   const fromNode = new Map(up.map((r) => [r.group, box(sky.nodes.get(r.group)?.ring)]));
@@ -1043,6 +1049,7 @@ function drawCards() {
   const wasCard = new Map([...cards].map(([k, c]) => [k, box(c.root)]));
   drawStage(up, fromNode, wasCard);
   drawSky(all, q, new Set(up.map((r) => r.group)));
+  drawPopCard(all);
   for (const [g, from] of leaving) homecoming(sky.nodes.get(g)?.ring, from, 262);
 }
 
@@ -1052,7 +1059,7 @@ function drawStage(up, fromOrb, was) {
   const want = up.map((r) => {
     let c = cards.get(r.group);
     if (!c) { c = makeCard(); c.fresh = true; cards.set(r.group, c); }
-    Object.assign(c, { group: r.group, agent: r.a, j: r.j, pin: pinned.has(r.group) && !isLive(r.j) });
+    Object.assign(c, { group: r.group, agent: r.a, j: r.j, pin: false });
     return c;
   });
   for (const [k, c] of [...cards]) if (!want.includes(c)) dropCard(k, c);
@@ -1067,16 +1074,41 @@ function drawStage(up, fromOrb, was) {
   }
 }
 
+// Click an agent in the crew: its card flies out of the node into a popup over the page.
+let popCard = null;
 function showAgent(group) {
-  pinned.clear(); pinned.add(group); drawCards();
-  const c = cards.get(group);
-  // bring its card into view, a little below the header
-  // (measured from the layout, not the screen: the card is still mid-leap)
-  if (c) setTimeout(() => {
-    let y = 0; for (let e = c.root; e; e = e.offsetParent) y += e.offsetTop;
-    if (y - 80 < scrollY || y + Math.min(c.root.offsetHeight, innerHeight - 120) > scrollY + innerHeight) scrollTo({ top: Math.max(0, y - 90), behavior: REDUCE() ? 'auto' : 'smooth' });
-  }, 60);
+  const from = box(sky.nodes.get(group)?.ring);
+  if (popCard && popCard.group !== group) closeAgent(true);
+  const fresh = !popCard;
+  if (fresh) popCard = makeCard();
+  popCard.group = group;
+  $('agentpop').hidden = false;
+  if (fresh) $('agentpopbox').replaceChildren(popCard.root);
+  drawPopCard(roster());
+  if (fresh) leap(popCard.root, from, 262);
+  setTimeout(() => popCard?.q.close.focus({ preventScroll: true }), 50);
 }
+function drawPopCard(all) {
+  if (!popCard) return;
+  const r = all.find((x) => x.group === popCard.group);
+  if (!r) return closeAgent(true);
+  Object.assign(popCard, { agent: r.a, j: r.j, pin: true });
+  drawCard(popCard);
+  popCard.q.label.textContent = isLive(r.j) ? 'Awake · working now' : r.j ? 'Last journey' : 'No recent activity';
+}
+function closeAgent(instant) {
+  const c = popCard;
+  if (!c) return;
+  const from = box(c.root), g = c.group;
+  if (c.root.contains($('pausepop'))) { closePause(); document.querySelector('main').append($('pausepop')); }
+  c.ro.disconnect(); cancelAnimationFrame(c.pk.raf);
+  popCard = null;
+  $('agentpop').hidden = true; c.root.remove();
+  if (!instant) homecoming(sky.nodes.get(g)?.ring, from, 262);
+}
+$('agentpop').addEventListener('click', (e) => { if (e.target === $('agentpop')) closeAgent(); });
+// Esc closes the pause box first, then the popup (this runs before the pause box's own handler)
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && popCard && $('pausepop').hidden) closeAgent(); }, true);
 // ---------- the constellation: the hub in the middle, one node per agent on a ring, today's messages fanned out behind it ----------
 const NS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs = {}, kids = []) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); kids.forEach((c) => c && e.append(c)); return e; };
@@ -1345,7 +1377,7 @@ function paintFlow(c) {
   q.packettx.textContent = j ? textOf(j) : '';
   ride(c, liveWire);
 }
-const paintGroup = (group) => { const c = cards.get(group); if (c) { paintFlow(c); drawWhy(c); } };
+const paintGroup = (group) => { for (const c of [cards.get(group), popCard?.group === group ? popCard : null]) if (c) { paintFlow(c); drawWhy(c); } };
 
 // ---------- the Pause node: its settings, per group ----------
 const PAUSE_NODE = 3, QUIET_OPTS = [5, 8, 15, 30], HEAD_OPTS = [0, 60, 120, 180, 300];
@@ -1409,7 +1441,7 @@ $('popclose').onclick = closePause;
 document.addEventListener('pointerdown', (e) => { const pop = $('pausepop'); if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.nd.edit')) closePause(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePause(); });
 // the head-start countdowns tick every second
-setInterval(() => { for (const c of cards.values()) if (isLive(c.j) && c.j.until > Date.now() - 1500) paintFlow(c); }, 1000);
+setInterval(() => { for (const c of [...cards.values(), popCard].filter(Boolean)) if (isLive(c.j) && c.j.until > Date.now() - 1500) paintFlow(c); }, 1000);
 
 // The message rides a card's live wire, again and again, while that step runs.
 function ride(c, w) {
