@@ -84,33 +84,81 @@
   .calm b { display: block; font: 600 17px var(--display); } .calm span { color: var(--mute); font-size: 13px; }
   @keyframes radar { from { scale: .6; opacity: .9; } to { scale: 3.2; opacity: 0; } }
 
-  /* ---- the crew: every other agent, floating ---- */
+  /* ---- the crew: a JARVIS-style HUD. Agents on a ring around an arc-reactor hub; spokes carry messages in; each fan is today's messages. ---- */
   #cardsearch { width: min(280px, 100%); min-height: 36px; padding: 6px 12px; margin-left: auto; }
-  .dock { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 26px 10px; padding: 30px 18px 26px; border-radius: 28px; border: 1px solid var(--stroke); overflow: hidden;
-    background: radial-gradient(90% 120% at 50% 0%, rgba(167,139,250,.11), transparent 60%), radial-gradient(60% 80% at 90% 100%, rgba(56,189,248,.07), transparent 70%), rgba(12,10,28,.55); }
-  .dock::before { content: ""; position: absolute; inset: -60%; pointer-events: none; opacity: .16; animation: drift 70s linear infinite;
-    background: radial-gradient(circle, rgba(255,255,255,.9) 1px, transparent 1.6px) 0 0 / 90px 90px, radial-gradient(circle, rgba(244,114,182,.9) 1px, transparent 1.6px) 45px 30px / 130px 130px; }
-  @keyframes drift { to { translate: 90px 180px; } }
-  .dock > .muted { grid-column: 1 / -1; text-align: center; padding: 10px; }
-  .orb { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 4px 2px; border: 0; background: none; color: var(--txt); text-align: center; }
-  .orb .body { position: relative; width: 64px; height: 64px; animation: float var(--t, 6s) ease-in-out var(--d, 0s) infinite; }
-  .orb .face { position: absolute; inset: 0; border-radius: 21px; display: grid; place-items: center; overflow: hidden; font: 600 18px var(--display); color: #fff; letter-spacing: .02em;
-    background: linear-gradient(135deg, hsl(var(--h, 260) 72% 64%), hsl(calc(var(--h, 260) + 38) 78% 58%)); box-shadow: 0 16px 30px -12px hsl(var(--h, 260) 80% 60%), inset 0 1px 0 rgba(255,255,255,.35); transition: transform .4s cubic-bezier(.3,1.6,.5,1), box-shadow .4s, filter .4s; }
-  .orb .face::after { content: ""; position: absolute; inset: 0; background: linear-gradient(155deg, rgba(255,255,255,.4), transparent 42%); }
-  .orb .ring { position: absolute; inset: -6px; border-radius: 26px; padding: 2px; pointer-events: none; opacity: .95;
-    background: conic-gradient(from var(--spin), transparent 0 50%, hsl(var(--h, 260) 95% 72%) 78%, transparent 92%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: spin-ring 3.6s linear infinite; }
-  .orb .dot { position: absolute; right: -3px; top: -3px; width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid #0b0a18; background: #3a3560; }
-  .orb.on .dot { background: var(--ok); box-shadow: 0 0 8px rgba(74,222,128,.8); }
-  .orb.off .face { filter: saturate(.45) brightness(.72); } .orb.off .ring { display: none; }
-  .orb .shadow { width: 42px; height: 8px; margin-top: 1px; border-radius: 50%; background: rgba(0,0,0,.55); filter: blur(4px); animation: shade var(--t, 6s) ease-in-out var(--d, 0s) infinite; }
-  .orb b { max-width: 100%; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .orb small { max-width: 100%; margin-top: -6px; font-size: 11px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .orb:hover .face, .orb:focus-visible .face { transform: scale(1.12) rotate(-5deg); box-shadow: 0 22px 40px -12px hsl(var(--h, 260) 85% 60%), 0 0 0 4px rgba(255,255,255,.07); filter: none; }
-  .orb:hover b { color: #fff; }
-  .orb.ping .body::before { content: ""; position: absolute; inset: -4px; border-radius: 25px; border: 2px solid hsl(var(--h, 260) 95% 72%); animation: ping 1.3s ease-out 2; }
-  @keyframes float { 0%, 100% { translate: 0 0; rotate: -2.5deg; } 50% { translate: 0 -9px; rotate: 2.5deg; } }
-  @keyframes shade { 0%, 100% { scale: 1; opacity: .6; } 50% { scale: .68; opacity: .28; } }
-  @keyframes ping { from { scale: 1; opacity: .95; } to { scale: 1.55; opacity: 0; } }
+  .sky { --c: #67e8f9; --c2: rgba(103,232,249,.5); position: relative; border-radius: 22px; border: 1px solid rgba(103,232,249,.22); overflow: hidden; isolation: isolate;
+    background: radial-gradient(42% 52% at 50% 50%, rgba(34,211,238,.16), transparent 70%), radial-gradient(circle at 1px 1px, rgba(103,232,249,.08) 1px, transparent 1.4px) 0 0 / 26px 26px, #030812;
+    box-shadow: 0 0 0 1px rgba(103,232,249,.05) inset, 0 30px 80px -30px rgba(34,211,238,.35); }
+  /* scanlines and a slow scan bar */
+  .sky::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: linear-gradient(180deg, transparent 0 46%, rgba(103,232,249,.07) 50%, transparent 54% 100%) 0 0 / 100% 220%, repeating-linear-gradient(0deg, rgba(103,232,249,.03) 0 1px, transparent 1px 3px);
+    animation: scan 7s linear infinite; }
+  /* HUD corner brackets */
+  .sky::after { content: ""; position: absolute; inset: 12px; z-index: 2; pointer-events: none; opacity: .8;
+    background: linear-gradient(var(--c), var(--c)) 0 0 / 26px 1.5px, linear-gradient(var(--c), var(--c)) 0 0 / 1.5px 26px,
+      linear-gradient(var(--c), var(--c)) 100% 0 / 26px 1.5px, linear-gradient(var(--c), var(--c)) 100% 0 / 1.5px 26px,
+      linear-gradient(var(--c), var(--c)) 0 100% / 26px 1.5px, linear-gradient(var(--c), var(--c)) 0 100% / 1.5px 26px,
+      linear-gradient(var(--c), var(--c)) 100% 100% / 26px 1.5px, linear-gradient(var(--c), var(--c)) 100% 100% / 1.5px 26px; background-repeat: no-repeat; }
+  @keyframes scan { from { background-position: 0 100%, 0 0; } to { background-position: 0 -120%, 0 0; } }
+  .sky svg { position: relative; z-index: 1; display: block; width: 100%; height: min(80vh, 860px); min-height: 340px; }
+  .sky > .muted { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; }
+  .hudtxt { position: absolute; z-index: 3; pointer-events: none; font: 11px/1.6 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: rgba(165,243,252,.75); }
+  .hudtxt b { color: #ecfeff; font-weight: 600; } .hudtxt i { font-style: normal; color: #fbbf24; }
+  .hudtxt.h-tl { top: 22px; left: 30px; } .hudtxt.h-tr { top: 22px; right: 30px; text-align: right; } .hudtxt.h-bl { bottom: 22px; left: 30px; } .hudtxt.h-br { bottom: 22px; right: 30px; text-align: right; }
+  @media (max-width: 700px) {
+    .hudtxt { font-size: 9.5px; letter-spacing: .1em; } .hudtxt.h-tl, .hudtxt.h-bl { left: 20px; } .hudtxt.h-tr { right: 20px; }
+    .hudtxt.h-bl { bottom: 52px; } .hudtxt.h-br { left: 20px; right: auto; bottom: 18px; text-align: left; }
+    .sky svg { height: auto; aspect-ratio: 1; min-height: 0; margin: 56px 0 86px; }
+  }
+  /* HUD rings, ticks and the radar sweep */
+  .sky .spin { transform-box: view-box; transform-origin: 50% 50%; animation: spin-slow var(--sp, 60s) linear infinite; }
+  .sky .spin.rev { animation-direction: reverse; }
+  .sky .orbit { fill: none; stroke: rgba(103,232,249,.16); stroke-width: 1; }
+  .sky .arc { fill: none; stroke: rgba(103,232,249,.5); stroke-width: 1.4; }
+  .sky .arc.thick { stroke-width: 9; stroke: rgba(103,232,249,.32); }
+  .sky .arc.faint { stroke: rgba(103,232,249,.2); }
+  .sky .ticks line { stroke: rgba(103,232,249,.35); stroke-width: 1; } .sky .ticks line.big { stroke: rgba(103,232,249,.75); stroke-width: 1.6; }
+  .sky .deg { fill: rgba(103,232,249,.55); font: 10px var(--mono); letter-spacing: .15em; text-anchor: middle; dominant-baseline: central; }
+  .sky .sweep { fill: url(#sweepg); }
+  /* the agents */
+  .sky .n { --h: 190; cursor: pointer; transition: opacity .4s; }
+  .sky .n.live { --h: 40; }
+  .sky .spoke { stroke: hsl(var(--h) 90% 66% / .22); stroke-width: 1.1; stroke-dasharray: 2 5; transition: stroke .4s; }
+  .sky .fan line { stroke: hsl(var(--h) 90% 70% / .22); stroke-width: .8; }
+  .sky .fan circle { fill: hsl(var(--h) 100% 88%); }
+  .sky .fan circle.new { fill: #fbbf24; }
+  .sky .ring { fill: #04101c; stroke: hsl(var(--h) 90% 62%); stroke-width: 1.8; transition: stroke-width .3s, fill .4s; }
+  .sky .ring2 { fill: none; stroke: hsl(var(--h) 90% 62% / .45); stroke-width: 1; stroke-dasharray: 3 4; }
+  .sky .num { fill: hsl(var(--h) 100% 90%); font: 600 12px var(--mono); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .sky .lbl { fill: #a5f3fc; font: 600 12.5px var(--mono); letter-spacing: .22em; text-transform: uppercase; transition: fill .3s; }
+  .sky .sub { fill: rgba(165,243,252,.5); font: 10.5px var(--mono); letter-spacing: .06em; }
+  .sky .n .hit { fill: transparent; }
+  .sky .n:hover .ring, .sky .n:focus-visible .ring { stroke-width: 3; fill: hsl(var(--h) 80% 14%); }
+  .sky .n:hover .lbl { fill: #ecfeff; } .sky .n:hover .spoke { stroke: hsl(var(--h) 90% 70% / .8); stroke-dasharray: none; }
+  .sky .n:focus { outline: none; }
+  .sky .off .ring { stroke: #2c4a5e; } .sky .off .ring2 { stroke: rgba(70,110,135,.3); } .sky .off .spoke { stroke: rgba(70,110,135,.2); }
+  .sky .off .num, .sky .off .lbl { fill: #5d8197; } .sky .off .sub { fill: rgba(93,129,151,.7); } .sky .off .fan circle { fill: #4f7287; } .sky .off .fan line { stroke: rgba(79,114,135,.25); }
+  .sky .halo { fill: none; stroke: hsl(var(--h) 95% 62%); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .sky .live .halo { animation: halo 1.5s ease-out infinite; } .sky .live .halo + .halo { animation-delay: .75s; }
+  .sky .live .ring { fill: hsl(var(--h) 80% 14%); stroke-width: 2.6; }
+  .sky .live .spoke { stroke: hsl(var(--h) 95% 62% / .85); stroke-width: 1.8; stroke-dasharray: none; }
+  .sky .live .lbl { fill: #fde68a; } .sky .live .sub { fill: #fbbf24; }
+  .sky .pk { fill: hsl(var(--h) 100% 78%); }
+  .sky .n.dim { opacity: .1; }
+  /* the hub: an arc reactor */
+  .sky .dust { transform-box: view-box; transform-origin: 50% 50%; animation: spin-slow 100s linear infinite; }
+  .sky .dust.b { animation-duration: 160s; animation-direction: reverse; }
+  .sky .dust circle { fill: #a5f3fc; animation: twinkle 3.4s ease-in-out infinite; }
+  .sky .core { fill: url(#hubglow); stroke: rgba(103,232,249,.55); stroke-width: 1.5; }
+  .sky .core2 { fill: none; stroke: rgba(103,232,249,.25); stroke-width: 1; }
+  .sky .hub.flash .core { animation: hubflash .8s ease-out; }
+  .sky .hubl { fill: #67e8f9; font: 600 10.5px var(--mono); letter-spacing: .34em; text-anchor: middle; }
+  .sky .hubn { fill: #ecfeff; font: 700 64px var(--display); letter-spacing: -.02em; text-anchor: middle; dominant-baseline: central; }
+  .sky .hubs { fill: rgba(165,243,252,.6); font: 10.5px var(--mono); letter-spacing: .14em; text-anchor: middle; text-transform: uppercase; }
+  @keyframes halo { from { scale: 1; opacity: .9; } to { scale: 2.7; opacity: 0; } }
+  @keyframes spin-slow { to { rotate: 360deg; } }
+  @keyframes twinkle { 50% { opacity: .12; } }
+  @keyframes hubflash { 0% { stroke: #fbbf24; stroke-width: 7; } 100% { stroke: rgba(103,232,249,.55); stroke-width: 1.5; } }
   /* the moves between the crew and the stage */
   .spark { position: fixed; z-index: 60; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; pointer-events: none; background: hsl(var(--h, 320) 95% 74%); box-shadow: 0 0 12px hsl(var(--h, 320) 95% 66%); }
   .flyback { position: fixed; z-index: 55; pointer-events: none; border-radius: 20px; border: 1px solid rgba(167,139,250,.5); background: rgba(36,24,64,.85); box-shadow: 0 30px 60px -20px rgba(167,139,250,.6); }
@@ -396,7 +444,7 @@
       <span class="muted" id="docksub"></span>
       <input class="field" id="cardsearch" type="search" placeholder="Find an agent or group" aria-label="Find an agent or group">
     </div>
-    <div class="dock" id="dock"></div>
+    <div class="sky" id="sky"></div>
   </section>
 
   <div class="pop glass" id="pausepop" hidden role="dialog" aria-labelledby="poptitle">
@@ -887,7 +935,7 @@ function roster() {
 const STAY_MS = 25000, QUIET_OUT = ['logged', 'skipped', 'person'], pinned = new Set();
 const staged = (r, now) => isLive(r.j) || pinned.has(r.group) || (!!r.j && !QUIET_OUT.includes(r.j.outcome) && now - endOf(r.j) < STAY_MS);
 
-const cards = new Map(), orbEls = new Map(); // group -> its card on the stage / its orb in the crew
+const cards = new Map(); // group -> its card on the stage
 function makeCard() {
   const root = $('cardtpl').content.firstElementChild.cloneNode(true), q = {};
   root.querySelectorAll('[data-k]').forEach((e) => { q[e.dataset.k] = e; });
@@ -935,35 +983,33 @@ function leap(e, from, h) {
   ], { duration: 1000, easing: 'cubic-bezier(.3,.9,.4,1)' });
   setTimeout(() => burst(box(e), h, 22), 780);
 }
-// Its work is done: the card shrinks back down into the crew, and its orb pops out.
-function homecoming(orb, from, h) {
-  const to = orb.getBoundingClientRect();
-  if (REDUCE() || !from || !to.width) return;
+// Its work is done: the card shrinks back down into its node in the constellation, with sparks.
+function homecoming(target, from, h) {
+  const to = box(target);
+  if (REDUCE() || !from || !to) return;
   const g = el('div', { className: 'flyback' });
   Object.assign(g.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px' });
   document.body.append(g);
-  const face = orb.querySelector('.body').getBoundingClientRect();
   g.animate([
     { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px', opacity: .9, borderRadius: '24px' },
-    { left: face.left + 'px', top: face.top + 'px', width: face.width + 'px', height: face.height + 'px', opacity: .2, borderRadius: '21px' },
-  ], { duration: 750, easing: 'cubic-bezier(.6,0,.3,1)' }).finished.then(() => { g.remove(); burst(face, h, 12); });
-  orb.animate([{ scale: .2, opacity: 0 }, { offset: .7, scale: .2, opacity: 0 }, { offset: .88, scale: 1.25, opacity: 1 }, { scale: 1, opacity: 1 }], { duration: 1050, easing: 'ease-out' });
+    { left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px', opacity: .15, borderRadius: '50%' },
+  ], { duration: 800, easing: 'cubic-bezier(.6,0,.3,1)' }).finished.then(() => { g.remove(); burst(to, h, 14); });
 }
 
 function drawCards() {
   const now = Date.now(), all = roster(), q = $('cardsearch').value.trim().toLowerCase();
   for (const g of pinned) if (!all.some((r) => r.group === g)) pinned.delete(g);
   const up = all.filter((r) => staged(r, now)).sort((x, y) => (!!isLive(y.j) - !!isLive(x.j)) || ((y.j?.at || 0) - (x.j?.at || 0)));
-  const down = all.filter((r) => !staged(r, now) && (!q || `${r.a?.name || ''} ${r.group}`.toLowerCase().includes(q)));
   const nLive = up.filter((r) => isLive(r.j)).length;
   $('mapsub').textContent = nLive ? `${nLive} agent${nLive > 1 ? 's' : ''} working now` : up.length ? 'Just finished' : linked ? 'Nobody is working · the next message wakes an agent up' : 'Link WhatsApp to start';
-  $('docksub').textContent = all.length ? `${all.length} agent${all.length > 1 ? 's' : ''} · ${all.filter((r) => r.a?.on).length} with AI on · click one to see its last journey` : '';
+  $('docksub').textContent = all.length ? `${all.length} agent${all.length > 1 ? 's' : ''} · each fan is today's messages · click one to see its last journey` : '';
   // where everything is before it moves
-  const fromOrb = new Map(up.map((r) => [r.group, box(orbEls.get(r.group)?.querySelector('.body'))]));
-  const fromCard = new Map(down.map((r) => [r.group, box(cards.get(r.group)?.root)]));
-  const wasCard = new Map([...cards].map(([k, c]) => [k, box(c.root)])), wasOrb = new Map([...orbEls].map(([k, e]) => [k, box(e)]));
-  drawStage(up, fromOrb, wasCard);
-  drawDock(down, fromCard, wasOrb, all.length);
+  const fromNode = new Map(up.map((r) => [r.group, box(sky.nodes.get(r.group)?.ring)]));
+  const leaving = new Map([...cards].filter(([k]) => !up.some((r) => r.group === k)).map(([k, c]) => [k, box(c.root)]));
+  const wasCard = new Map([...cards].map(([k, c]) => [k, box(c.root)]));
+  drawStage(up, fromNode, wasCard);
+  drawSky(all, q, new Set(up.map((r) => r.group)));
+  for (const [g, from] of leaving) homecoming(sky.nodes.get(g)?.ring, from, hue(all.find((r) => r.group === g)?.a?.name || g));
 }
 
 let calm = null;
@@ -987,46 +1033,161 @@ function drawStage(up, fromOrb, was) {
   }
 }
 
-let docked = false;
-function makeOrb(group) {
-  const b = el('button', { type: 'button', className: 'orb' });
-  b.innerHTML = '<span class="body"><span class="ring"></span><span class="face"></span><i class="dot"></i></span><span class="shadow"></span><b></b><small></small>';
-  b.style.setProperty('--t', (5 + Math.random() * 3).toFixed(2) + 's'); b.style.setProperty('--d', (-Math.random() * 8).toFixed(2) + 's');
-  b.onclick = () => { pinned.add(group); drawCards(); };
-  return b;
-}
-function paintOrb(b, r) {
-  const name = r.a?.name || r.group, j = r.j;
-  b.className = 'orb ' + (r.a?.on ? 'on' : 'off') + (b.classList.contains('ping') ? ' ping' : '');
-  b.style.setProperty('--h', hue(name));
-  b.querySelector('.face').textContent = initials(name);
-  b.querySelector('b').textContent = name;
-  b.querySelector('small').textContent = j ? `${OUT[j.outcome] || j.outcome} · ${dayOf(j.at) === dayOf(Date.now()) ? clock(j.at, false) : when(j.at)}` : r.a?.on ? 'Listening' : 'AI off';
-  b.title = `${name}${name !== r.group ? ' · ' + r.group : ''}${j ? `\n${j.name || 'Someone'}: ${textOf(j)}` : ''}\nClick to see its last journey`;
-  b.setAttribute('aria-label', `${name}: ${b.querySelector('small').textContent}. Show its last journey`);
-  // something new happened in this group (without the AI working): a ripple
-  if (b.lastId && j && j.id !== b.lastId) { b.classList.remove('ping'); void b.offsetWidth; b.classList.add('ping'); setTimeout(() => b.classList.remove('ping'), 2700); }
-  b.lastId = j?.id || b.lastId;
-}
-function drawDock(down, fromCard, was, total) {
-  const dk = $('dock');
-  const want = down.map((r) => {
-    let e = orbEls.get(r.group); const fresh = !e;
-    if (!e) { e = makeOrb(r.group); orbEls.set(r.group, e); }
-    paintOrb(e, r);
-    return { e, fresh, r };
+// ---------- the constellation: the hub in the middle, one node per agent on a ring, today's messages fanned out behind it ----------
+const NS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}, kids = []) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); kids.forEach((c) => c && e.append(c)); return e; };
+const seeded = (str) => { let h = 2166136261; for (const c of String(str)) h = Math.imul(h ^ c.codePointAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0) % 10000) / 10000; };
+const sky = { key: '', nodes: new Map(), geo: null, hub: null };
+function buildSky(rows, wide) {
+  const W = wide ? 1400 : 1000, H = 1000, cx = W / 2, cy = H / 2, n = rows.length;
+  const R = wide ? 318 : 360, r = wide ? 19 : 26, crowded = n > 20;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Your agents around the hub' });
+  const glow = svgEl('filter', { id: 'glow', x: '-50%', y: '-50%', width: '200%', height: '200%' }, [svgEl('feGaussianBlur', { stdDeviation: '4', result: 'b' }), svgEl('feMerge', {}, [svgEl('feMergeNode', { in: 'b' }), svgEl('feMergeNode', { in: 'SourceGraphic' })])]);
+  svg.append(svgEl('defs', {}, [
+    svgEl('radialGradient', { id: 'hubglow' }, [svgEl('stop', { offset: '0%', 'stop-color': '#0e4b5e' }), svgEl('stop', { offset: '55%', 'stop-color': '#062433' }), svgEl('stop', { offset: '100%', 'stop-color': '#020c16' })]),
+    svgEl('linearGradient', { id: 'sweepg', x1: '0', y1: '0', x2: '1', y2: '0' }, [svgEl('stop', { offset: '0%', 'stop-color': '#22d3ee', 'stop-opacity': '0' }), svgEl('stop', { offset: '100%', 'stop-color': '#22d3ee', 'stop-opacity': '.28' })]),
+    glow]));
+  // the HUD: a radar sweep, tick rings and arcs turning at different speeds
+  const hud = svgEl('g');
+  const sweepA = Math.PI / 5, sw = R - 40;
+  const wedge = svgEl('g', { class: 'spin' }); wedge.style.setProperty('--sp', '7s');
+  wedge.append(svgEl('path', { class: 'sweep', d: `M${cx} ${cy} L${cx + sw} ${cy} A${sw} ${sw} 0 0 0 ${cx + sw * Math.cos(-sweepA)} ${cy + sw * Math.sin(-sweepA)} Z` }), svgEl('line', { x1: cx, y1: cy, x2: cx + sw, y2: cy, stroke: 'rgba(103,232,249,.55)', 'stroke-width': '1.2' }));
+  const tickRing = (rad, n, len, cls, sp, rev) => {
+    const g = svgEl('g', { class: 'ticks spin' + (rev ? ' rev' : '') }); g.style.setProperty('--sp', sp);
+    for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2, big = i % (n / 12) === 0, l = big ? len * 2 : len;
+      g.append(svgEl('line', { class: big ? 'big' : '', x1: cx + Math.cos(t) * rad, y1: cy + Math.sin(t) * rad, x2: cx + Math.cos(t) * (rad - l), y2: cy + Math.sin(t) * (rad - l) })); }
+    return g;
+  };
+  const arc = (rad, dash, cls, sp, rev) => { const c = svgEl('circle', { class: 'arc spin ' + cls + (rev ? ' rev' : ''), cx, cy, r: rad, 'stroke-dasharray': dash }); c.style.setProperty('--sp', sp); return c; };
+  const segs = 2 * Math.PI * 104 / 14;
+  hud.append(
+    svgEl('circle', { class: 'orbit', cx, cy, r: R }), svgEl('circle', { class: 'orbit', cx, cy, r: R - 62 }),
+    wedge,
+    tickRing(R - 64, 120, 5, '', '240s', true),
+    arc(R - 96, '180 70 40 70', '', '50s'), arc(R - 108, '2 9', 'faint', '90s', true),
+    arc(104, `${segs * .72} ${segs * .28}`, 'thick', '24s'), arc(126, '60 22 8 22', '', '16s', true), arc(140, '1 6', 'faint', '40s'));
+  for (const [t, label] of [[-Math.PI / 4, '045'], [Math.PI / 4, '135'], [3 * Math.PI / 4, '225'], [-3 * Math.PI / 4, '315']])
+    hud.append(Object.assign(svgEl('text', { class: 'deg', x: cx + Math.cos(t) * (R - 80), y: cy + Math.sin(t) * (R - 80) }), { textContent: label }));
+  svg.append(hud);
+  // star dust swirling around the hub
+  const rnd = seeded('dust');
+  for (const cls of ['dust', 'dust b']) {
+    const g = svgEl('g', { class: cls });
+    for (let i = 0; i < 70; i++) {
+      const a = rnd() * Math.PI * 2, d = 95 + rnd() * rnd() * 150;
+      const c = svgEl('circle', { cx: cx + Math.cos(a) * d, cy: cy + Math.sin(a) * d, r: (.6 + rnd() * 1.6).toFixed(2), opacity: (.25 + rnd() * .6).toFixed(2) });
+      c.style.animationDelay = (-rnd() * 3.4).toFixed(2) + 's';
+      g.append(c);
+    }
+    svg.append(g);
+  }
+  const nodesG = svgEl('g');
+  sky.nodes.clear();
+  rows.forEach((row, i) => {
+    const a = -Math.PI / 2 + (i / Math.max(n, 1)) * Math.PI * 2, cos = Math.cos(a), sin = Math.sin(a);
+    const nx = cx + cos * R, ny = cy + sin * R, name = row.a?.name || row.group;
+    const g = svgEl('g', { class: 'n', tabindex: '0', role: 'button' });
+    const spoke = svgEl('line', { class: 'spoke', x1: cx + cos * 98, y1: cy + sin * 98, x2: nx - cos * (r + 3), y2: ny - sin * (r + 3) });
+    const fan = svgEl('g', { class: 'fan' }), pk = svgEl('g');
+    const halo1 = svgEl('circle', { class: 'halo', cx: nx, cy: ny, r }), halo2 = svgEl('circle', { class: 'halo', cx: nx, cy: ny, r });
+    const ring = svgEl('circle', { class: 'ring', cx: nx, cy: ny, r });
+    const ring2 = svgEl('circle', { class: 'ring2', cx: nx, cy: ny, r: r + 6 });
+    const num = svgEl('text', { class: 'num', x: nx, y: ny }); num.textContent = String(i + 1).padStart(2, '0');
+    g.append(svgEl('circle', { class: 'hit', cx: nx, cy: ny, r: r + 22 }), spoke, fan, pk, halo1, halo2, ring2, ring, num);
+    let lbl = null, sub = null;
+    if (wide) { // the name, outside the fan
+      const LR = R + (crowded && i % 2 ? 150 : 108), lx = cx + cos * LR, ly = cy + sin * LR;
+      const anchor = cos > .28 ? 'start' : cos < -.28 ? 'end' : 'middle';
+      lbl = svgEl('text', { class: 'lbl', x: lx, y: ly, 'text-anchor': anchor, 'dominant-baseline': 'central' });
+      lbl.textContent = name.length > 20 ? name.slice(0, 19) + '…' : name;
+      sub = svgEl('text', { class: 'sub', x: lx, y: ly + 20, 'text-anchor': anchor, 'dominant-baseline': 'central' });
+      g.append(lbl, sub);
+    }
+    const tip = svgEl('title'); g.append(tip);
+    g.onclick = () => { pinned.add(row.group); drawCards(); };
+    g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.onclick(); } };
+    nodesG.append(g);
+    sky.nodes.set(row.group, { g, ring, fan, pk, lbl, sub, tip, a, nx, ny, sx: cx + cos * 98, sy: cy + sin * 98, r, count: -1, live: null, lastId: null, on: null });
   });
-  for (const [k, e] of [...orbEls]) if (!want.some((w) => w.e === e)) { orbEls.delete(k); e.remove(); }
-  if (!want.length) { dk.replaceChildren(el('p', { className: 'muted', textContent: !total ? (linked ? 'The agents appear here once the groups load.' : 'Link WhatsApp to see your agents.') : $('cardsearch').value.trim() ? 'No agent matches.' : 'Everyone is on stage.' })); return; }
-  if (want.some((w, i) => dk.children[i] !== w.e) || dk.children.length !== want.length) dk.replaceChildren(...want.map((w) => w.e));
-  want.forEach(({ e, fresh, r }, i) => {
-    if (!fresh) return glide(e, was.get(r.group));
-    const from = fromCard.get(r.group);
-    if (from) homecoming(e, from, hue(r.a?.name || r.group));
-    else if (!REDUCE()) e.animate([{ scale: .3, opacity: 0, translate: '0 20px' }, { offset: .7, scale: 1.12, opacity: 1 }, { scale: 1, translate: '0 0' }], { duration: 650, delay: docked ? 0 : i * 45, easing: 'ease-out', fill: 'backwards' });
-  });
-  docked = true;
+  svg.append(nodesG);
+  // the hub
+  const hub = svgEl('g', { class: 'hub' });
+  const hl = svgEl('text', { class: 'hubl', x: cx, y: cy - 38 }); hl.textContent = 'AGENTS ON';
+  const hn = svgEl('text', { class: 'hubn', x: cx, y: cy + 4, filter: 'url(#glow)' });
+  const hs = svgEl('text', { class: 'hubs', x: cx, y: cy + 50 });
+  hub.append(svgEl('circle', { class: 'core', cx, cy, r: 84 }), svgEl('circle', { class: 'core2', cx, cy, r: 74 }), hl, hn, hs);
+  svg.append(hub);
+  sky.hub = { g: hub, n: hn, s: hs };
+  sky.geo = { cx, cy, R, r };
+  // readouts in the corners
+  const hudText = (cls) => el('div', { className: 'hudtxt h-' + cls });
+  sky.txt = { tl: hudText('tl'), tr: hudText('tr'), bl: hudText('bl'), br: hudText('br') };
+  sky.txt.tl.innerHTML = '<b>J.A.R.V.I.S</b> // agent network';
+  $('sky').replaceChildren(svg, ...Object.values(sky.txt));
+  tickHud();
 }
+// a message on its way into the hub, along a spoke
+function packet(nd, { dur = 1.6, loop = true, delay = 0, size = 4 } = {}) {
+  const c = svgEl('circle', { class: 'pk', r: size, opacity: 0 });
+  const path = `M${nd.nx} ${nd.ny} L${nd.sx} ${nd.sy}`;
+  const mv = svgEl('animateMotion', { path, dur: dur + 's', begin: loop ? `${-delay}s` : 'indefinite', repeatCount: loop ? 'indefinite' : '1', fill: 'remove' });
+  const op = svgEl('animate', { attributeName: 'opacity', values: '0;1;1;0', keyTimes: '0;.15;.8;1', dur: dur + 's', begin: loop ? `${-delay}s` : 'indefinite', repeatCount: loop ? 'indefinite' : '1' });
+  c.append(mv, op); nd.pk.append(c);
+  if (!loop) { try { mv.beginElement(); op.beginElement(); } catch {} setTimeout(() => c.remove(), dur * 1000 + 100); }
+}
+function drawSky(rows, q, onStage) {
+  const ring = [...rows].sort((x, y) => (x.a?.name || x.group).localeCompare(y.a?.name || y.group)); // a steady place on the ring
+  const wide = $('sky').clientWidth >= 700, key = (wide ? 'w|' : 'n|') + ring.map((r) => r.group).join('|');
+  if (!ring.length) { sky.key = ''; sky.nodes.clear(); $('sky').replaceChildren(el('p', { className: 'muted', textContent: linked ? 'Your agents appear here once the groups load.' : 'Link WhatsApp to see your agents.' })); return; }
+  if (key !== sky.key) { buildSky(ring, wide); sky.key = key; }
+  const today = dayOf(Date.now()), counts = new Map();
+  for (const j of journeys) if (dayOf(j.at) === today) counts.set(j.group, (counts.get(j.group) || 0) + 1);
+  const nOn = rows.filter((r) => r.a?.on).length, nLive = rows.filter((r) => isLive(r.j)).length;
+  sky.hub.n.textContent = nOn; sky.hub.s.textContent = `of ${rows.length}${nLive ? ` · ${nLive} working` : ''}`;
+  const msgs = [...counts.values()].reduce((x, y) => x + y, 0);
+  sky.txt.bl.innerHTML = `sys <b>${linked ? 'online' : 'offline'}</b> · whatsapp ${linked ? 'linked' : 'not linked'}<br>${nLive ? `<i>${nLive} agent${nLive > 1 ? 's' : ''} engaged</i>` : 'all agents standing by'}`;
+  sky.txt.br.innerHTML = `messages today <b>${msgs}</b><br>ai checks <b>${$('usage').textContent.replace(/[^0-9/ ]/g, '').trim().replace(/\s+/g, ' ')}</b>`;
+  const { cx, cy, R } = sky.geo;
+  for (const row of ring) {
+    const nd = sky.nodes.get(row.group), j = row.j, live = !!isLive(j), on = !!row.a?.on, name = row.a?.name || row.group;
+    nd.g.classList.toggle('on', on); nd.g.classList.toggle('off', !on); nd.g.classList.toggle('live', live);
+    nd.g.classList.toggle('dim', !!q && !`${name} ${row.group}`.toLowerCase().includes(q));
+    const status = live ? STAGE(j) : j ? `${OUT[j.outcome] || j.outcome} · ${dayOf(j.at) === today ? clock(j.at, false) : when(j.at)}` : on ? 'Listening' : 'AI off';
+    if (nd.sub) nd.sub.textContent = status;
+    nd.tip.textContent = `${name}${name !== row.group ? ' · ' + row.group : ''}\n${status}${j ? `\n${j.name || 'Someone'}: ${textOf(j)}` : ''}\n${counts.get(row.group) || 0} messages today · click to see its last journey`;
+    nd.g.setAttribute('aria-label', `${name}: ${status}. Show its last journey`);
+    // the fan: one dot per message today
+    const k = Math.min(counts.get(row.group) || 0, 18);
+    if (k !== nd.count) {
+      const rnd = seeded(row.group), spread = Math.min(.5, (Math.PI * 2 / ring.length) * .7), kids = [];
+      for (let i = 0; i < k; i++) {
+        const t = k === 1 ? 0 : i / (k - 1) - .5, ang = nd.a + t * spread, d = R + 34 + rnd() * 42;
+        const x = cx + Math.cos(ang) * d, y = cy + Math.sin(ang) * d;
+        kids.push(svgEl('line', { x1: nd.nx + Math.cos(ang) * nd.r, y1: nd.ny + Math.sin(ang) * nd.r, x2: x, y2: y }), svgEl('circle', { cx: x, cy: y, r: (2.2 + rnd() * 1.8).toFixed(2), class: nd.count >= 0 && i >= nd.count ? 'new' : '' }));
+      }
+      nd.fan.replaceChildren(...kids);
+      nd.count = k;
+    }
+    // messages flowing in: a steady stream while it works, a slow trickle while AI is on
+    if (live !== nd.live || on !== nd.on) {
+      nd.pk.replaceChildren();
+      if (!REDUCE()) {
+        if (live) for (let i = 0; i < 4; i++) packet(nd, { dur: 1.3, delay: i * .33, size: 4.5 });
+        else if (on) packet(nd, { dur: 5 + seeded(row.group + 'p')() * 5, delay: seeded(row.group + 'd')() * 8, size: 2.6 });
+      }
+      nd.live = live; nd.on = on;
+    }
+    // something new in this group: one bright dot shoots into the hub, and the hub flashes
+    if (nd.lastId && j && j.id !== nd.lastId && !REDUCE()) {
+      packet(nd, { dur: .9, loop: false, size: 6 });
+      setTimeout(() => { sky.hub.g.classList.remove('flash'); void sky.hub.g.getBBox(); sky.hub.g.classList.add('flash'); }, 850);
+    }
+    nd.lastId = j?.id || nd.lastId;
+  }
+}
+function tickHud() { if (sky.txt) sky.txt.tr.innerHTML = `${new Date().toLocaleDateString('en-GB', { timeZone: TZ, weekday: 'short', day: '2-digit', month: 'short' })}<br><b>${clock(Date.now())}</b> dubai`; }
+setInterval(tickHud, 1000);
+new ResizeObserver(() => { const wide = $('sky').clientWidth >= 700; if (sky.key && sky.key[0] !== (wide ? 'w' : 'n')) drawCards(); }).observe($('sky'));
 
 // line icons, 24x24
 const ICON = {
