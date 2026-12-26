@@ -46,6 +46,10 @@ test('the project or building is never asked for', () => {
   for (const purpose of ['Fuel account top-up', 'Diesel for generator', 'Full and final settlement: salary and leave']) assert.deepEqual(missing(tx({ purpose, project: '' })), ['tax invoice']);
   assert.deepEqual(missing(tx({ kind: 'income', purpose: 'Rent', project: '', invoice: 'not_needed' })), []);
 });
+test('"no tax invoice available" from the group completes it; a promise to send it later does not', () => {
+  assert.deepEqual(missing(tx({ purpose: 'ENOC fuel account top-up', invoice: 'none_available' })), []);
+  assert.deepEqual(missing(tx({ invoice: 'missing', note: 'Will share once received' })), ['tax invoice']);
+});
 test('a long purpose is not cut off after "and"', () => {
   assert.equal(question([tx({ party: 'Syed Ali', purpose: 'Full and final settlement: salary and leave' })]), 'Accounts check: AED 100.00 to Syed Ali for Full and final settlement: salary\nPlease send the tax invoice.');
 });

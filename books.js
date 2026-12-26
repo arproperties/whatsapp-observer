@@ -17,7 +17,7 @@ const text = { type: 'string' };
 const pick = (...values) => ({ type: 'string', enum: values });
 const obj = (properties) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
 const FIELDS = { kind: pick('expense', 'income', 'transfer', 'refund'), status: pick('requested', 'done'), amount: { type: 'number' }, currency: text, date: text, party: text, purpose: text,
-  company: text, account: text, project: text, invoice_no: text, invoice: pick('received', 'missing', 'not_needed'), proof: { type: 'boolean' }, note: text };
+  company: text, account: text, project: text, invoice_no: text, invoice: pick('received', 'missing', 'not_needed', 'none_available'), proof: { type: 'boolean' }, note: text };
 export const BOOKS = { type: 'json_schema', schema: obj({ transactions: { type: 'array', items: obj({ id: text, ...FIELDS, duplicate_of: text, messages: { type: 'array', items: text } }) } }) };
 
 export const booksPrompt = ({ group, rules }) => `You keep the list of money transactions for the WhatsApp group "${group}". Read the new messages with their files and return every transaction they add or change. Return an empty list when they add nothing: most talk, questions, statements of account, NOCs, warranties and handover notes are not transactions.
@@ -33,7 +33,7 @@ Fields. Use only what the messages and files show. Never guess: use "" (or 0 for
 - party: who is paid or who paid us. For a transfer, where the money goes. purpose: what it is for, in a few words. Adding money to a fuel account, prepaid card, toll or phone balance is always called a "top-up" here, for example "Fuel account top-up"; use that word for nothing else.
 - company: which of our companies pays or receives. account: the bank account or card used, for example "Main bank" or "card 1234".
 - project: the site, building, unit, camp or department it belongs to.
-- invoice: received when a tax invoice, bill or official receipt from the other side is in the chat (a payment advice, proforma, quotation or bank transfer slip is not one); not_needed for salaries, government and utility payments that have their own receipt, transfers, refunds and income; otherwise missing.
+- invoice: received when a tax invoice, bill or official receipt from the other side is in the chat (a payment advice, proforma, quotation or bank transfer slip is not one); not_needed for salaries, government and utility payments that have their own receipt, transfers, refunds and income; none_available when a group member says there is no tax invoice for this payment (for example "There is no tax invoice available for this"), and then say in note who said it and when; otherwise missing. A promise to send it later ("will share once received") is still missing.
 - proof: true when a bank transfer slip, card slip, receipt or cheque copy shows the money moved.
 - note: anything the accountant must know, such as an amount that differs between the invoice and the payment. Short, or "".
 - duplicate_of: the id of a known transaction this seems to repeat (same party, amount and invoice, paid twice), else "".
@@ -71,7 +71,7 @@ export function missing(t) {
   need(t.account, t.kind === 'income' ? 'account it was received in' : 'account or card used');
   // The project or building is kept when the chat shows it, but never asked for.
   need(t.proof, 'payment proof');
-  if (t.kind === 'expense') need(t.invoice !== 'missing', 'tax invoice');
+  if (t.kind === 'expense') need(t.invoice !== 'missing', 'tax invoice'); // none_available: the group said there is none, so it is not asked for again
   return out;
 }
 const money = (t) => (t.amount > 0 ? `${t.currency || 'AED'} ${t.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Payment');

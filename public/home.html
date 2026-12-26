@@ -1243,7 +1243,7 @@ function trRow(t, open) {
     t.duplicateOf ? el('span', { className: 'need', textContent: 'May be a duplicate of another transaction' }) : null])]);
   box.dataset.id = t.id;
   const dl = el('dl');
-  for (const [k, v] of [['Company', t.company], ['Account', t.account], ['Project', t.project], ['Invoice no.', t.invoice_no], ['Tax invoice', { received: 'Received', missing: 'Missing', not_needed: 'Not needed' }[t.invoice]], ['Payment proof', t.proof ? 'Received' : 'Not seen'], ['Note', t.note]]) if (v) dl.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
+  for (const [k, v] of [['Company', t.company], ['Account', t.account], ['Project', t.project], ['Invoice no.', t.invoice_no], ['Tax invoice', { received: 'Received', missing: 'Missing', not_needed: 'Not needed', none_available: 'None available (said in the group)' }[t.invoice]], ['Payment proof', t.proof ? 'Received' : 'Not seen'], ['Note', t.note]]) if (v) dl.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
   dl.append(...fromRows(t.sources));
   const act = (label, action) => { const b = el('button', { type: 'button', className: 'btn small', textContent: label }); b.onclick = async () => { b.disabled = true; try { await post('/api/transactions', { group: cur.group, id: t.id, action }); await loadBooks(); } catch (e) { b.disabled = false; $('bookscount').textContent = e.message; } }; return b; };
   box.append(dl, el('div', { className: 'line' }, [t.state === 'ok' ? act('Check it again', 'undo') : t.missing.length ? act('Complete as it is', 'ok') : null, act('Not a transaction', 'remove')]));
