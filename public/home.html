@@ -177,17 +177,10 @@
   .sky .lbl { fill: #a5f3fc; font: 600 12.5px var(--mono); letter-spacing: .22em; text-transform: uppercase; transition: fill .3s; }
   .sky .sub { fill: rgba(165,243,252,.5); font: 10.5px var(--mono); letter-spacing: .06em; }
   .sky .n .hit { fill: transparent; }
-  .sky .n.small .ring { stroke-width: 1.4; }
-  .sky .n.small .spoke { stroke: hsl(var(--h) 90% 66% / .1); }
-  .sky .n.small.live .spoke { stroke: hsl(var(--h) 95% 62% / .8); }
-  .sky .lbl, .sky .sub { paint-order: stroke; stroke: #030812; stroke-width: 5px; stroke-linejoin: round; }
-  .sky .n.quiet .lbl, .sky .n.quiet .sub { opacity: 0; transition: opacity .25s; }
-  .sky .n.quiet:is(:hover, :focus-visible, .live) .lbl, .sky .n.quiet:is(:hover, :focus-visible, .live) .sub { opacity: 1; }
-  .sky .n.small:hover .ring, .sky .n.small:focus-visible .ring { stroke-width: 2.4; }
   .sky .n:hover .ring, .sky .n:focus-visible .ring { stroke-width: 3; fill: hsl(var(--h) 80% 14%); }
   .sky .n:hover .lbl { fill: #ecfeff; } .sky .n:hover .spoke { stroke: hsl(var(--h) 90% 70% / .8); stroke-dasharray: none; }
   .sky .n:focus { outline: none; }
-  .sky .off .ring { stroke: #35617a; } .sky .off .ring2 { stroke: rgba(70,110,135,.3); } .sky .off .spoke { stroke: rgba(70,110,135,.2); }
+  .sky .off .ring { stroke: #2c4a5e; } .sky .off .ring2 { stroke: rgba(70,110,135,.3); } .sky .off .spoke { stroke: rgba(70,110,135,.2); }
   .sky .off .num, .sky .off .lbl { fill: #5d8197; } .sky .off .sub { fill: rgba(93,129,151,.7); } .sky .off .fan circle { fill: #4f7287; } .sky .off .fan line { stroke: rgba(79,114,135,.25); }
   .sky .halo { fill: none; stroke: hsl(var(--h) 95% 62%); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
   .sky .live .halo { animation: halo 1.5s ease-out infinite; } .sky .live .halo + .halo { animation-delay: .75s; }
@@ -1100,9 +1093,8 @@ const svgEl = (tag, attrs = {}, kids = []) => { const e = document.createElement
 const seeded = (str) => { let h = 2166136261; for (const c of String(str)) h = Math.imul(h ^ c.codePointAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0) % 10000) / 10000; };
 const sky = { key: '', nodes: new Map(), geo: null, hub: null };
 function buildSky(rows, wide) {
-  const W = wide ? 1400 : 1000, H = 1000, cx = W / 2, cy = H / 2;
-  const R = wide ? 330 : 378, RI = wide ? 236 : 262, r = wide ? 19 : 26, ri = wide ? 6.5 : 9;
-  const outer = rows.filter((x) => x.a?.on), inner = rows.filter((x) => !x.a?.on), crowded = outer.length > 16;
+  const W = wide ? 1400 : 1000, H = 1000, cx = W / 2, cy = H / 2, n = rows.length;
+  const R = wide ? 318 : 360, r = wide ? 19 : 26, crowded = n > 20;
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Your agents around the hub' });
   const glow = svgEl('filter', { id: 'glow', x: '-50%', y: '-50%', width: '200%', height: '200%' }, [svgEl('feGaussianBlur', { stdDeviation: '4', result: 'b' }), svgEl('feMerge', {}, [svgEl('feMergeNode', { in: 'b' }), svgEl('feMergeNode', { in: 'SourceGraphic' })])]);
   svg.append(svgEl('defs', {}, [
@@ -1111,7 +1103,7 @@ function buildSky(rows, wide) {
     glow]));
   // the HUD: a radar sweep, tick rings and arcs turning at different speeds
   const hud = svgEl('g');
-  const sweepA = Math.PI / 5, sw = R - 20;
+  const sweepA = Math.PI / 5, sw = R - 40;
   const wedge = svgEl('g', { class: 'spin' }); wedge.style.setProperty('--sp', '7s');
   wedge.append(svgEl('path', { class: 'sweep', d: `M${cx} ${cy} L${cx + sw} ${cy} A${sw} ${sw} 0 0 0 ${cx + sw * Math.cos(-sweepA)} ${cy + sw * Math.sin(-sweepA)} Z` }), svgEl('line', { x1: cx, y1: cy, x2: cx + sw, y2: cy, stroke: 'rgba(103,232,249,.55)', 'stroke-width': '1.2' }));
   const tickRing = (rad, n, len, cls, sp, rev) => {
@@ -1123,13 +1115,13 @@ function buildSky(rows, wide) {
   const arc = (rad, dash, cls, sp, rev) => { const c = svgEl('circle', { class: 'arc spin ' + cls + (rev ? ' rev' : ''), cx, cy, r: rad, 'stroke-dasharray': dash }); c.style.setProperty('--sp', sp); return c; };
   const segs = 2 * Math.PI * 104 / 14;
   hud.append(
-    svgEl('circle', { class: 'orbit', cx, cy, r: R }), svgEl('circle', { class: 'orbit', cx, cy, r: RI }),
+    svgEl('circle', { class: 'orbit', cx, cy, r: R }), svgEl('circle', { class: 'orbit', cx, cy, r: R - 62 }),
     wedge,
-    tickRing(RI - 26, 120, 5, '', '240s', true),
-    arc(RI - 52, '180 70 40 70', '', '50s'), arc(RI - 64, '2 9', 'faint', '90s', true), arc((R + RI) / 2 + 6, '1 14', 'faint', '120s'),
+    tickRing(R - 64, 120, 5, '', '240s', true),
+    arc(R - 96, '180 70 40 70', '', '50s'), arc(R - 108, '2 9', 'faint', '90s', true),
     arc(104, `${segs * .72} ${segs * .28}`, 'thick', '24s'), arc(126, '60 22 8 22', '', '16s', true), arc(140, '1 6', 'faint', '40s'));
   for (const [t, label] of [[-Math.PI / 4, '045'], [Math.PI / 4, '135'], [3 * Math.PI / 4, '225'], [-3 * Math.PI / 4, '315']])
-    hud.append(Object.assign(svgEl('text', { class: 'deg', x: cx + Math.cos(t) * (RI - 40), y: cy + Math.sin(t) * (RI - 40) }), { textContent: label }));
+    hud.append(Object.assign(svgEl('text', { class: 'deg', x: cx + Math.cos(t) * (R - 80), y: cy + Math.sin(t) * (R - 80) }), { textContent: label }));
   svg.append(hud);
   // star dust swirling around the hub
   const rnd = seeded('dust');
@@ -1145,36 +1137,32 @@ function buildSky(rows, wide) {
   }
   const nodesG = svgEl('g');
   sky.nodes.clear();
-  const place = (list, RR, rr, big, offset) => list.forEach((row, i) => {
-    const a = -Math.PI / 2 + offset + (i / Math.max(list.length, 1)) * Math.PI * 2, cos = Math.cos(a), sin = Math.sin(a);
-    const nx = cx + cos * RR, ny = cy + sin * RR, name = row.a?.name || row.group;
-    const g = svgEl('g', { class: 'n ' + (big ? 'big' : 'small'), tabindex: '0', role: 'button' });
-    const spoke = svgEl('line', { class: 'spoke', x1: cx + cos * 98, y1: cy + sin * 98, x2: nx - cos * (rr + 3), y2: ny - sin * (rr + 3) });
+  rows.forEach((row, i) => {
+    const a = -Math.PI / 2 + (i / Math.max(n, 1)) * Math.PI * 2, cos = Math.cos(a), sin = Math.sin(a);
+    const nx = cx + cos * R, ny = cy + sin * R, name = row.a?.name || row.group;
+    const g = svgEl('g', { class: 'n', tabindex: '0', role: 'button' });
+    const spoke = svgEl('line', { class: 'spoke', x1: cx + cos * 98, y1: cy + sin * 98, x2: nx - cos * (r + 3), y2: ny - sin * (r + 3) });
     const fan = svgEl('g', { class: 'fan' }), pk = svgEl('g');
-    const halo1 = svgEl('circle', { class: 'halo', cx: nx, cy: ny, r: rr }), halo2 = svgEl('circle', { class: 'halo', cx: nx, cy: ny, r: rr });
-    const ring = svgEl('circle', { class: 'ring', cx: nx, cy: ny, r: rr });
-    g.append(svgEl('circle', { class: 'hit', cx: nx, cy: ny, r: rr + (big ? 22 : 9) }), spoke, fan, pk, halo1, halo2);
-    if (big) g.append(svgEl('circle', { class: 'ring2', cx: nx, cy: ny, r: rr + 6 }));
-    g.append(ring);
-    if (big) g.append(Object.assign(svgEl('text', { class: 'num', x: nx, y: ny }), { textContent: String(i + 1).padStart(2, '0') }));
-    // the name: outside the fan for the big ones (or on hover when there are many); just beyond the dot, on hover, for the small ones
-    const LR = big ? RR + (crowded && i % 2 ? 150 : 108) : RR + 26, lx = cx + cos * LR, ly = cy + sin * LR;
-    const anchor = cos > .28 ? 'start' : cos < -.28 ? 'end' : 'middle';
-    const lbl = svgEl('text', { class: 'lbl', x: lx, y: ly, 'text-anchor': anchor, 'dominant-baseline': 'central' });
-    lbl.textContent = name.length > 22 ? name.slice(0, 21) + '…' : name;
-    const sub = svgEl('text', { class: 'sub', x: lx, y: ly + 19, 'text-anchor': anchor, 'dominant-baseline': 'central' });
-    if (wide || !big) g.append(lbl, sub);
-    if (!big || crowded) g.classList.add('quiet');
+    const halo1 = svgEl('circle', { class: 'halo', cx: nx, cy: ny, r }), halo2 = svgEl('circle', { class: 'halo', cx: nx, cy: ny, r });
+    const ring = svgEl('circle', { class: 'ring', cx: nx, cy: ny, r });
+    const ring2 = svgEl('circle', { class: 'ring2', cx: nx, cy: ny, r: r + 6 });
+    const num = svgEl('text', { class: 'num', x: nx, y: ny }); num.textContent = String(i + 1).padStart(2, '0');
+    g.append(svgEl('circle', { class: 'hit', cx: nx, cy: ny, r: r + 22 }), spoke, fan, pk, halo1, halo2, ring2, ring, num);
+    let lbl = null, sub = null;
+    if (wide) { // the name, outside the fan
+      const LR = R + (crowded && i % 2 ? 150 : 108), lx = cx + cos * LR, ly = cy + sin * LR;
+      const anchor = cos > .28 ? 'start' : cos < -.28 ? 'end' : 'middle';
+      lbl = svgEl('text', { class: 'lbl', x: lx, y: ly, 'text-anchor': anchor, 'dominant-baseline': 'central' });
+      lbl.textContent = name.length > 20 ? name.slice(0, 19) + '…' : name;
+      sub = svgEl('text', { class: 'sub', x: lx, y: ly + 20, 'text-anchor': anchor, 'dominant-baseline': 'central' });
+      g.append(lbl, sub);
+    }
     const tip = svgEl('title'); g.append(tip);
     g.onclick = () => showAgent(row.group);
     g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.onclick(); } };
-    g.onmouseenter = g.onfocus = () => nodesG.append(g); // on top while it is looked at, so its name is never covered
     nodesG.append(g);
-    sky.nodes.set(row.group, { g, ring, fan, pk, lbl, sub, tip, a, nx, ny, R: RR, r: rr, big, spread: Math.min(big ? .5 : .16, (Math.PI * 2 / Math.max(list.length, 1)) * .7),
-      sx: cx + cos * 98, sy: cy + sin * 98, count: -1, live: null, lastId: null, on: null });
+    sky.nodes.set(row.group, { g, ring, fan, pk, lbl, sub, tip, a, nx, ny, sx: cx + cos * 98, sy: cy + sin * 98, r, count: -1, live: null, lastId: null, on: null });
   });
-  place(inner, RI, ri, false, Math.PI / Math.max(inner.length, 1));
-  place(outer, R, r, true, 0);
   svg.append(nodesG);
   // the hub
   const hub = svgEl('g', { class: 'hub' });
@@ -1184,7 +1172,7 @@ function buildSky(rows, wide) {
   hub.append(svgEl('circle', { class: 'core', cx, cy, r: 84 }), svgEl('circle', { class: 'core2', cx, cy, r: 74 }), hl, hn, hs);
   svg.append(hub);
   sky.hub = { g: hub, n: hn, s: hs };
-  sky.geo = { cx, cy };
+  sky.geo = { cx, cy, R, r };
   // readouts in the corners
   const hudText = (cls) => el('div', { className: 'hudtxt h-' + cls });
   sky.txt = { tl: hudText('tl'), tr: hudText('tr'), bl: hudText('bl'), br: hudText('br') };
@@ -1203,7 +1191,7 @@ function packet(nd, { dur = 1.6, loop = true, delay = 0, size = 4 } = {}) {
 }
 function drawSky(rows, q, onStage) {
   const ring = [...rows].sort((x, y) => (x.a?.name || x.group).localeCompare(y.a?.name || y.group)); // a steady place on the ring
-  const wide = $('sky').clientWidth >= 700, key = (wide ? 'w|' : 'n|') + ring.map((r) => r.group + (r.a?.on ? '+' : '')).join('|');
+  const wide = $('sky').clientWidth >= 700, key = (wide ? 'w|' : 'n|') + ring.map((r) => r.group).join('|');
   if (!ring.length) { sky.key = ''; sky.nodes.clear(); $('sky').replaceChildren(el('p', { className: 'muted', textContent: linked ? 'Your agents appear here once the groups load.' : 'Link WhatsApp to see your agents.' })); return; }
   if (key !== sky.key) { buildSky(ring, wide); sky.key = key; }
   const today = dayOf(Date.now()), counts = new Map();
@@ -1213,7 +1201,7 @@ function drawSky(rows, q, onStage) {
   const msgs = [...counts.values()].reduce((x, y) => x + y, 0);
   sky.txt.bl.innerHTML = `sys <b>${linked ? 'online' : 'offline'}</b> · whatsapp ${linked ? 'linked' : 'not linked'}<br>${nLive ? `<i>${nLive} agent${nLive > 1 ? 's' : ''} engaged</i>` : 'all agents standing by'}`;
   sky.txt.br.innerHTML = `messages today <b>${msgs}</b><br>ai checks <b>${$('usage').textContent.replace(/[^0-9/ ]/g, '').trim().replace(/\s+/g, ' ')}</b>`;
-  const { cx, cy } = sky.geo;
+  const { cx, cy, R } = sky.geo;
   for (const row of ring) {
     const nd = sky.nodes.get(row.group), j = row.j, live = !!isLive(j), on = !!row.a?.on, name = row.a?.name || row.group;
     nd.g.classList.toggle('on', on); nd.g.classList.toggle('off', !on); nd.g.classList.toggle('live', live);
@@ -1223,13 +1211,13 @@ function drawSky(rows, q, onStage) {
     nd.tip.textContent = `${name}${name !== row.group ? ' · ' + row.group : ''}\n${status}${j ? `\n${j.name || 'Someone'}: ${textOf(j)}` : ''}\n${counts.get(row.group) || 0} messages today · click to see its last journey`;
     nd.g.setAttribute('aria-label', `${name}: ${status}. Show its last journey`);
     // the fan: one dot per message today
-    const k = Math.min(counts.get(row.group) || 0, nd.big ? 18 : 10);
+    const k = Math.min(counts.get(row.group) || 0, 18);
     if (k !== nd.count) {
-      const rnd = seeded(row.group), spread = nd.spread, kids = [], reach = nd.big ? [34, 42] : [12, 20];
+      const rnd = seeded(row.group), spread = Math.min(.5, (Math.PI * 2 / ring.length) * .7), kids = [];
       for (let i = 0; i < k; i++) {
-        const t = k === 1 ? 0 : i / (k - 1) - .5, ang = nd.a + t * spread, d = nd.R + reach[0] + rnd() * reach[1];
+        const t = k === 1 ? 0 : i / (k - 1) - .5, ang = nd.a + t * spread, d = R + 34 + rnd() * 42;
         const x = cx + Math.cos(ang) * d, y = cy + Math.sin(ang) * d;
-        kids.push(svgEl('line', { x1: nd.nx + Math.cos(ang) * nd.r, y1: nd.ny + Math.sin(ang) * nd.r, x2: x, y2: y }), svgEl('circle', { cx: x, cy: y, r: ((nd.big ? 2.2 : 1.3) + rnd() * (nd.big ? 1.8 : 1)).toFixed(2), class: nd.count >= 0 && i >= nd.count ? 'new' : '' }));
+        kids.push(svgEl('line', { x1: nd.nx + Math.cos(ang) * nd.r, y1: nd.ny + Math.sin(ang) * nd.r, x2: x, y2: y }), svgEl('circle', { cx: x, cy: y, r: (2.2 + rnd() * 1.8).toFixed(2), class: nd.count >= 0 && i >= nd.count ? 'new' : '' }));
       }
       nd.fan.replaceChildren(...kids);
       nd.count = k;
@@ -1238,14 +1226,14 @@ function drawSky(rows, q, onStage) {
     if (live !== nd.live || on !== nd.on) {
       nd.pk.replaceChildren();
       if (!REDUCE()) {
-        if (live) for (let i = 0; i < 4; i++) packet(nd, { dur: 1.3, delay: i * .33, size: nd.big ? 4.5 : 3 });
+        if (live) for (let i = 0; i < 4; i++) packet(nd, { dur: 1.3, delay: i * .33, size: 4.5 });
         else if (on) packet(nd, { dur: 5 + seeded(row.group + 'p')() * 5, delay: seeded(row.group + 'd')() * 8, size: 2.6 });
       }
       nd.live = live; nd.on = on;
     }
     // something new in this group: one bright dot shoots into the hub, and the hub flashes
     if (nd.lastId && j && j.id !== nd.lastId && !REDUCE()) {
-      packet(nd, { dur: .9, loop: false, size: nd.big ? 6 : 3.5 });
+      packet(nd, { dur: .9, loop: false, size: 6 });
       setTimeout(() => { sky.hub.g.classList.remove('flash'); void sky.hub.g.getBBox(); sky.hub.g.classList.add('flash'); }, 850);
     }
     nd.lastId = j?.id || nd.lastId;
