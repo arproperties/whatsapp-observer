@@ -458,6 +458,24 @@
   .dsteps button.now { color: #fff; border-color: transparent; background: linear-gradient(135deg, rgba(167,139,250,.35), rgba(244,114,182,.3)); }
   .dsteps button.now i { background: linear-gradient(135deg, var(--p1), var(--p2)); color: #fff; }
   .dstep { display: flex; flex-direction: column; gap: 14px; } .dstep[hidden] { display: none; }
+  #dgroups { gap: 8px; max-height: 220px; }
+  #dgroups .check { position: relative; padding: 8px 14px 8px 12px; border-radius: 999px; border: 1px solid var(--stroke-2); background: rgba(255,255,255,.03); color: #c9c5e8; cursor: pointer; user-select: none; transition: background .15s, border-color .15s; }
+  #dgroups .check:hover { border-color: rgba(167,139,250,.5); }
+  #dgroups .check input { appearance: none; width: 18px; height: 18px; margin: 0; border-radius: 50%; border: 1.5px solid var(--mute); display: grid; place-items: center; flex: none; cursor: pointer; }
+  #dgroups .check input:checked { border: 0; background: linear-gradient(135deg, var(--p1), var(--p2)); }
+  #dgroups .check input:checked::after { content: "✓"; color: #fff; font-size: 11px; font-weight: 700; }
+  #dgroups .check:has(input:checked) { color: #fff; border-color: rgba(167,139,250,.6); background: rgba(167,139,250,.16); }
+  #dgroups .check:has(input:focus-visible) { outline: 2px solid var(--p1); outline-offset: 2px; }
+  .dopts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .dopt { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--stroke-2); background: rgba(255,255,255,.03); cursor: pointer; transition: background .15s, border-color .15s; }
+  .dopt:hover { border-color: rgba(167,139,250,.5); }
+  .dopt input { position: absolute; opacity: 0; pointer-events: none; }
+  .dopt b { font-weight: 600; font-size: 14px; color: #ddd6fe; }
+  .dopt small { font-size: 12px; color: var(--mute); line-height: 1.4; }
+  .dopt:has(input:checked) { border-color: transparent; background: linear-gradient(135deg, rgba(167,139,250,.3), rgba(244,114,182,.24)); box-shadow: inset 0 0 0 1.5px var(--p1); }
+  .dopt:has(input:checked) b { color: #fff; }
+  .dopt:has(input:focus-visible) { outline: 2px solid var(--p1); outline-offset: 2px; }
+  @media (max-width: 600px) { .dopts { grid-template-columns: 1fr; } }
   .dnav { border-top: 1px solid var(--stroke); padding-top: 14px; }
   @media (max-width: 600px) { .dsteps button { font-size: 12px; padding: 8px; gap: 6px; } }
   .glinks { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 140px; overflow-y: auto; padding: 6px 2px; }
@@ -699,9 +717,11 @@
       <div class="dstep" data-step="3" hidden>
       <section class="panel">
         <label class="h">Files (bank slips, invoices)</label>
-        <label class="check"><input type="radio" name="dfiles" value="none"> Don't send files</label>
-        <label class="check"><input type="radio" name="dfiles" value="multipart"> With the data, in one request (multipart form)</label>
-        <label class="check"><input type="radio" name="dfiles" value="after"> After the record is made, to its own address</label>
+        <div class="dopts">
+          <label class="dopt"><input type="radio" name="dfiles" value="none"><b>No files</b><small>Only the data is sent</small></label>
+          <label class="dopt"><input type="radio" name="dfiles" value="multipart"><b>Together</b><small>Data and files in one request</small></label>
+          <label class="dopt"><input type="radio" name="dfiles" value="after"><b>After</b><small>Files go to their own address once the record exists</small></label>
+        </div>
         <div class="grid2" id="dafter">
           <label for="dfilesurl">Files address</label><input class="field code" id="dfilesurl" placeholder="https://your-app.com/api/records/{{id}}/files">
           <label for="dfilesfield">Field name</label><input class="field code" id="dfilesfield" placeholder="files" style="width:160px">
