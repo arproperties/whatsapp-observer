@@ -438,8 +438,6 @@
   .fieldchips { display: flex; flex-wrap: wrap; gap: 6px; }
   .fieldchips button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--stroke-2); background: var(--glass); color: #c9c5e8; font: 12px var(--mono); }
   .fieldchips button:hover { border-color: var(--p1); color: #fff; }
-  .lk { display: grid; grid-template-columns: 130px minmax(0, 1fr) 36px; gap: 8px; } .lk .lkf { grid-column: 1 / 3; }
-  .lk .x { width: 36px; height: 42px; }
   .glinks { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 140px; overflow-y: auto; padding: 6px 2px; }
   .dl { border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); padding: 10px 13px; }
   .dl summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; list-style: none; cursor: pointer; color: var(--txt); font-size: 13.5px; }
@@ -647,10 +645,7 @@
         <span class="muted">The AI fills exactly this structure for every transaction. The values are only examples. What the AI knows about each transaction:</span>
         <div class="fieldchips" id="dfields"></div>
         <label class="h" for="dinstr">Instructions for the AI</label>
-        <textarea id="dinstr" rows="5" maxlength="4000" placeholder="For example: Only paid expenses. Type is PV. Pick the expense account from the accounts lookup. If unsure, set not_confirmed to true and say why in confirm_note."></textarea>
-        <label class="h">Lookups <span class="muted">· lists the AI may pick ids from, read with the same key</span></label>
-        <div id="dlookups" style="display:flex;flex-direction:column;gap:8px"></div>
-        <div><button class="btn small" id="daddlookup" type="button">+ Add a lookup</button></div>
+        <textarea id="dinstr" rows="5" maxlength="4000" placeholder="For example: Only paid expenses. Type is PV. Write the expense account's code. If unsure, set not_confirmed to true and say why in confirm_note."></textarea>
       </section>
       <section class="panel">
         <label class="h">Files (bank slips, invoices)</label>
@@ -1816,15 +1811,6 @@ function logRow(x) {
     }
     return box;
 }
-function lookupRow(l = {}) {
-  const r = el('div', { className: 'lk' });
-  const n = el('input', { className: 'field', placeholder: 'accounts', value: l.name || '', maxLength: 60 }), u = el('input', { className: 'field code', placeholder: 'https://your-app.com/api/accounts', value: l.url || '' });
-  const x = el('button', { type: 'button', className: 'x', textContent: '×', title: 'Remove' }); x.onclick = () => r.remove();
-  const f = el('input', { className: 'field code lkf', placeholder: 'Keep only these fields (optional), e.g. id, code, name, type', value: l.fields || '' });
-  n.setAttribute('aria-label', 'Lookup name'); u.setAttribute('aria-label', 'Lookup address'); f.setAttribute('aria-label', 'Fields to keep');
-  r.append(n, u, x, f); return r;
-}
-$('daddlookup').onclick = () => { if ($('dlookups').children.length < 5) $('dlookups').append(lookupRow()); };
 const filesMode = () => document.querySelector('input[name=dfiles]:checked')?.value || 'none';
 const showAuth = () => { $('dheader').hidden = $('dauth').value !== 'header'; $('dsecret').hidden = $('dauth').value === 'none'; };
 const showFiles = () => { $('dafter').style.display = filesMode() === 'after' ? '' : 'none'; };
@@ -1839,7 +1825,6 @@ function editDest(d) {
   $('dauth').value = d?.auth.type || 'bearer'; $('dheader').value = d?.auth.header || 'X-Api-Key'; $('dsecret').value = '';
   $('dsecrethint').textContent = d?.auth.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : '';
   $('dsample').value = d?.sample || ''; $('dinstr').value = d?.instructions || '';
-  $('dlookups').replaceChildren(...(d?.lookups || []).map(lookupRow));
   (document.querySelector(`input[name=dfiles][value=${d?.files || 'none'}]`)).checked = true;
   $('dfilesurl').value = d?.filesUrl || ''; $('dfilesfield').value = d?.filesField || 'files'; $('didpath').value = d?.idPath || 'id'; $('dupdate').value = d?.updateUrl || '';
   $('don').checked = !!d?.on; $('don').onchange();
@@ -1856,7 +1841,6 @@ const destBody = () => ({
   id: dcur?.id, name: $('dname').value, on: $('don').checked, method: $('dmethod').value, url: $('durl').value,
   auth: { type: $('dauth').value, header: $('dheader').value, secret: $('dsecret').value },
   sample: $('dsample').value, instructions: $('dinstr').value,
-  lookups: [...$('dlookups').children].map((r) => ({ name: r.children[0].value, url: r.children[1].value, fields: r.children[3].value })),
   files: filesMode(), filesUrl: $('dfilesurl').value, filesField: $('dfilesfield').value, idPath: $('didpath').value, updateUrl: $('dupdate').value,
   groups: [...$('dgroups').querySelectorAll('input:checked')].map((c) => c.value),
 });

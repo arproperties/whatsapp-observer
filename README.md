@@ -106,7 +106,7 @@ Send `X-Api-Token: <token>` (or `Authorization: Bearer <token>`).
 
 ## Send to apps
 
-Transactions read from a group can go to other apps automatically, with no approval step. Click the **Send to** node at the end of the pipeline (or **Send to apps**) and add a destination: any name, the endpoint (method and URL), a key (sent as `Authorization: Bearer` or an own header; never shown back on the page), the groups that feed it, one **sample JSON** of what the endpoint accepts, plain-language **instructions** for the AI, up to 5 **lookups** (GET addresses read with the same key, for lists to pick ids from, such as a chart of accounts; "keep only these fields" makes long lists short) and how **files** go (none, with the data as a multipart form, or after the record to its own address with `{{id}}`).
+Transactions read from a group can go to other apps automatically, with no approval step. Click the **Send to** node at the end of the pipeline (or **Send to apps**) and add a destination: any name, the endpoint (method and URL), a key (sent as `Authorization: Bearer` or an own header; never shown back on the page), the groups that feed it, one **sample JSON** of what the endpoint accepts, plain-language **instructions** for the AI (it writes names and codes, never the app's own ids: the app matches them) and how **files** go (none, with the data as a multipart form, or after the record to its own address with `{{id}}`).
 
 For each new or changed transaction the AI fills exactly the sample's structure, reading the transaction, its messages and its files (invoice, bank slip), or decides it does not belong in that app and says why. Then plain code sends it:
 

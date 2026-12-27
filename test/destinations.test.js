@@ -106,11 +106,6 @@ test('the key is never shown back, and kept when the form leaves it empty', () =
   assert.throws(() => d.save({ name: 'x', url: 'http://a', sample: 'nope' }), /valid JSON/);
 });
 
-test('a lookup can keep only some fields of each item', async () => {
-  const { slim } = await import('../destinations.js');
-  assert.deepEqual(slim({ subtypes: { a: 1 }, accounts: [{ id: 1, name: 'Fuel', balance: 9 }] }, ['id', 'name']), { subtypes: { a: 1 }, accounts: [{ id: 1, name: 'Fuel' }] });
-});
-
 test('the AI filling the record also sees the transaction\'s files', async () => {
   let seen = null;
   const { d, tx } = setup({ fill: (i) => { seen = i; return { send: true, reason: '', payload: { amount: 1, party: 'x' } }; } });
