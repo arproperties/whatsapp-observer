@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRecords, question } from '../common.js';
+
+const J = '120@g.us', MIN = 60000, T0 = 1_800_000_000_000;
+const store = () => { const data = fs.mkdtempSync(path.join(os.tmpdir(), 'common-')); return { data, r: createRecords({ data }) }; };
+const msg = (id, more = {}) => ({ id, time: '2026-12-27 10:00', name: 'Driver', body: 'Fuel 50', media: '', ...more });
+const item = (more = {}) => ({ id: '', summary: 'Fuel AED 50', details: [{ name: 'km', value: '1200' }], missing: 'receipt', duplicate_of: '', messages: ['m1'], ...more });
+
+test('record saves a new item with details as an object and its sources', () => {
+  const { data, r } = store();
+  const done = r.record(J, [item()], [msg('a', { media: 'media/x.jpg' })], T0);
+  const [t] = r.view(J);
+  assert.deepEqual(done, { added: 1, updated: 0, missing: 1, changed: [t.id] });
+  assert.equal(t.details.km, '1200');
+  assert.deepEqual(t.sources, [{ id: 'a', time: '2026-12-27 10:00', name: 'Driver', text: 'Fuel 50', file: 'media/x.jpg' }]);
+  assert.deepEqual([t.summary, t.missing, t.state, t.askedAt, t.duplicateOf, t.createdAt, t.updatedAt], ['Fuel AED 50', 'receipt', '', 0, '', T0, T0]);
+  assert.equal(createRecords({ data }).view(J)[0].id, t.id); // kept in data/records.json
+  assert.ok(JSON.parse(fs.readFileSync(path.join(data, 'records.json'), 'utf8'))[J]);
+});
+test('text is trimmed and capped, and details without a name are dropped', () => {
+  const { r } = store(), long = 'x'.repeat(400);
+  r.record(J, [item({ summary: ` ${long} `, missing: long, details: [{ name: ' km ', value: ` ${long} ` }, { name: '  ', value: 'lost' }] })], [msg('a')], T0);
+  const [t] = r.view(J);
+  assert.deepEqual([t.summary.length, t.missing.length], [300, 300]);
+  assert.deepEqual(t.details, { km: 'x'.repeat(300) });
+});
+test('a known id updates the record, keeps what it had seen and at most 20 sources', () => {
+  const { r } = store();
+  r.record(J, [item()], [msg('a')], T0);
+  const { id } = r.view(J)[0];
+  const done = r.record(J, [item({ id, missing: '', messages: ['m1', 'm9', 'zz'] })], [msg('b')], T0 + MIN);
+  assert.deepEqual(done, { added: 0, updated: 1, missing: 0, changed: [id] });
+  assert.equal(r.view(J).length, 1);
+  assert.deepEqual(r.view(J)[0].sources.map((s) => s.id), ['a', 'b']);
+  assert.deepEqual([r.view(J)[0].createdAt, r.view(J)[0].updatedAt], [T0, T0 + MIN]);
+  for (let i = 0; i < 25; i++) r.record(J, [item({ id })], [msg(`n${i}`)], T0 + MIN);
+  assert.equal(r.view(J)[0].sources.length, 20);
+  assert.equal(r.view(J)[0].sources.at(-1).id, 'n24');
+});
+test('an unknown id from the AI is saved as new, not a crash', () => {
+  const { r } = store();
+  const done = r.record(J, [item({ id: 'nope', duplicate_of: 'gone' })], [msg('a')], T0);
+  assert.equal(done.added, 1);
+  assert.notEqual(r.view(J)[0].id, 'nope');
+  assert.equal(r.view(J)[0].duplicateOf, '');
+  assert.deepEqual(r.record(J, null, [], T0), { added: 0, updated: 0, missing: 0, changed: [] });
+});
+test('a repeat of a known record is marked as one', () => {
+  const { r } = store();
+  r.record(J, [item()], [msg('a')], T0);
+  const { id } = r.view(J)[0];
+  r.record(J, [item({ duplicate_of: id })], [msg('b')], T0);
+  assert.equal(r.view(J)[0].duplicateOf, id); // newest first
+  assert.equal(r.view(J)[1].id, id);
+});
+test('a removed record stays away when the AI returns it again', () => {
+  const { r } = store();
+  r.record(J, [item()], [msg('a')], T0);
+  const { id } = r.view(J)[0];
+  assert.equal(r.mark(J, id, 'remove'), true);
+  for (const again of [item({ id }), item()]) assert.deepEqual(r.record(J, [again], [msg('a')], T0), { added: 0, updated: 0, missing: 0, changed: [] });
+  assert.deepEqual(r.view(J), []);
+  assert.deepEqual(r.byIds(J, [id]), []);
+  assert.deepEqual(r.known(J, T0), [{ id, removed: true, summary: 'Fuel AED 50' }]);
+});
+test('the manager can mark a record ok, remove it or put it back', () => {
+  const { r } = store();
+  r.record(J, [item()], [msg('a')], T0);
+  const { id } = r.view(J)[0];
+  for (const [action, state] of [['ok', 'ok'], ['undo', '']]) { assert.equal(r.mark(J, id, action), true); assert.equal(r.view(J)[0].state, state); }
+  assert.equal(r.mark(J, id, 'nonsense'), false);
+  assert.equal(r.mark(J, 'nope', 'ok'), false);
+  assert.equal(r.byIds(J, [id])[0].summary, 'Fuel AED 50');
+});
+test('known shows the last 14 days, 120 at most', () => {
+  const { r } = store(), DAY = 864e5;
+  r.record(J, [item()], [msg('a')], T0);
+  const { id } = r.view(J)[0];
+  assert.deepEqual(r.known(J, T0), [{ id, summary: 'Fuel AED 50', details: { km: '1200' }, missing: 'receipt', asked: false }]);
+  r.markAsked(J, [id], T0);
+  assert.equal(r.known(J, T0)[0].asked, true);
+  assert.deepEqual(r.known(J, T0 + 14 * DAY), []);
+  r.record(J, Array.from({ length: 130 }, (_, i) => item({ summary: `n${i}` })), [msg('b')], T0);
+  assert.equal(r.known(J, T0).length, 120);
+  assert.equal(r.known(J, T0).at(-1).summary, 'n129');
+});
+test('only 1000 records are kept per group', () => {
+  const { r } = store();
+  r.record(J, Array.from({ length: 1005 }, (_, i) => item({ summary: `n${i}` })), [msg('a')], T0);
+  assert.equal(r.view(J).length, 1000);
+  assert.equal(r.view(J).at(-1).summary, 'n5');
+});
+test('due: only missing, not asked, 10 min to 24 h quiet, 5 at most', () => {
+  const { r } = store(), add = (summary, at, more) => { r.record(J, [item({ summary, ...more })], [msg(summary)], at); return r.view(J)[0].id; };
+  const now = T0 + 48 * 3600000;
+  add('old', now - 24 * 3600000);
+  add('fresh', now - 9 * MIN);
+  add('complete', now - 20 * MIN, { missing: '' });
+  r.mark(J, add('ok', now - 20 * MIN), 'ok');
+  r.mark(J, add('removed', now - 20 * MIN), 'remove');
+  const asked = add('asked', now - 20 * MIN);
+  r.markAsked(J, [asked], now - 15 * MIN);
+  for (let i = 1; i <= 6; i++) add(`due${i}`, now - 10 * MIN);
+  assert.deepEqual(r.due(J, now).map((t) => t.summary), ['due1', 'due2', 'due3', 'due4', 'due5']);
+});
+test('markAsked remembers the record and when the group was asked', () => {
+  const { data, r } = store();
+  r.record(J, [item()], [msg('a')], T0);
+  const { id } = r.view(J)[0];
+  assert.equal(r.lastAsked(J), 0);
+  r.markAsked(J, [id], T0 + 11 * MIN);
+  assert.equal(r.lastAsked(J), T0 + 11 * MIN);
+  assert.equal(r.view(J)[0].askedAt, T0 + 11 * MIN);
+  assert.deepEqual(r.due(J, T0 + 30 * MIN), []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, 'records-asked.json'), 'utf8')), { [J]: T0 + 11 * MIN });
+});
+test('switching asking on skips what is already on the list', () => {
+  const { r } = store();
+  r.startAsking(J, T0);
+  r.record(J, [item()], [msg('a')], T0);
+  r.startAsking(J, T0 + MIN);
+  assert.equal(r.view(J)[0].askedAt, T0 + MIN);
+  assert.deepEqual(r.due(J, T0 + 20 * MIN), []);
+});
+test('a damaged file is never written over', () => {
+  const { data, r } = store(), file = path.join(data, 'records.json');
+  fs.writeFileSync(file, '{broken');
+  assert.throws(() => r.record(J, [item()], [msg('a')], T0));
+  assert.equal(fs.readFileSync(file, 'utf8'), '{broken');
+});
+test('question names the summary and what is missing', () => {
+  assert.equal(question([{ summary: 'Fuel AED 50', missing: 'receipt' }]), 'Check: Fuel AED 50\nPlease send: receipt.');
+});
+test('several records are asked about in one numbered message, one line each', () => {
+  assert.equal(question([{ summary: 'Fuel AED 50', missing: 'receipt.' }, { summary: 'Trip to\nAjman', missing: 'km photo' }]),
+    'Check. Please send the missing details:\n1. Fuel AED 50: receipt\n2. Trip to Ajman: km photo');
+});
