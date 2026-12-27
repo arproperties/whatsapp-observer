@@ -219,6 +219,12 @@
   .tr .sub { flex-basis: 100%; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; } .tr .need { flex-basis: 100%; color: var(--warn); font-size: 13px; } .tr .good { color: var(--ok); }
   .tr dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 12px 0; font-size: 13px; } .tr dt { color: var(--mute); } .tr dd { margin: 0; overflow-wrap: anywhere; }
   .pane { display: none; flex-direction: column; gap: 14px; } .pane.on { display: flex; }
+  .composer { flex: none; display: flex; align-items: flex-end; gap: 8px; }
+  .composer textarea { flex: 1; min-height: 46px; max-height: 160px; resize: none; border-radius: 23px; padding: 11px 18px; overflow-y: auto; }
+  .composer .send { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 0; display: grid; place-items: center; color: #fff; cursor: pointer; background: linear-gradient(135deg, var(--p1), var(--p2)); box-shadow: 0 8px 20px -8px rgba(244,114,182,.7); }
+  .composer .send svg { width: 20px; height: 20px; margin-left: -2px; }
+  .composer .send:disabled { opacity: .5; cursor: default; }
+  #replystatus:empty { display: none; }
   #pane-chat { flex: 1; min-height: 0; } #pane-chat .line { flex: none; } #pane-chat .msgs { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 2px 2px; } #pane-chat .m { flex: none; }
   /* the groups panel: the same card and rows as the agents rail */
   #groupsheet { background: linear-gradient(180deg, #1d1636, #0e0b1d 45%); }
@@ -399,7 +405,6 @@
     <button type="button" role="tab" id="tab-agent" data-tab="agent" aria-controls="pane-agent">Agent</button>
     <button type="button" role="tab" id="tab-books" data-tab="books" aria-controls="pane-books" hidden>Transactions</button>
     <button type="button" role="tab" id="tab-records" data-tab="records" aria-controls="pane-records" hidden>Records</button>
-    <button type="button" role="tab" id="tab-reply" data-tab="reply" aria-controls="pane-reply">Reply Yourself</button>
     <button type="button" role="tab" id="tab-chat" data-tab="chat" aria-controls="pane-chat">Chat</button>
   </div>
   <div class="sheetbody">
@@ -459,14 +464,6 @@
       <span class="muted" id="recordscount" role="status"></span>
       <div class="msgs" id="recordslist"></div>
     </div>
-    <div class="pane" id="pane-reply" role="tabpanel" aria-labelledby="tab-reply">
-    <p class="empty" id="replyoff" style="display:none">You can't reply here: this group is not on the linked WhatsApp number.</p>
-    <form class="panel" id="replyform" style="display:none">
-      <label class="h" for="replytext">Your message</label>
-      <textarea id="replytext" rows="6" maxlength="4000" placeholder="Write a message to this group"></textarea>
-      <div class="line"><button class="btn small primary" id="sendreply">Send to WhatsApp</button><span class="muted" id="replystatus" role="status"></span></div>
-    </form>
-    </div>
     <div class="pane" id="pane-chat" role="tabpanel" aria-labelledby="tab-chat">
     <div class="line">
       <label class="vh" for="date">Day</label>
@@ -476,6 +473,13 @@
       <a class="btn small" id="dl" href="#" download>Download CSV</a>
     </div>
     <div class="msgs" id="list" tabindex="0" aria-label="Messages"></div>
+    <p class="muted" id="replyoff" style="display:none;margin:0">You can't reply here: this group is not on the linked WhatsApp number.</p>
+    <span class="muted" id="replystatus" role="status"></span>
+    <form class="composer" id="replyform" style="display:none">
+      <label class="vh" for="replytext">Your message</label>
+      <textarea id="replytext" rows="1" maxlength="4000" placeholder="Type a message"></textarea>
+      <button class="send" id="sendreply" aria-label="Send to WhatsApp" title="Send to WhatsApp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></button>
+    </form>
     </div>
   </div>
 </aside>
@@ -788,7 +792,7 @@ function pick(name, focusReply, show) {
   if (day && cur.dates.includes(day)) $('date').value = day;
   if (show) { $('q').value = ''; showTab('chat'); }
   drawGroups(); const loaded = loadDay(false);
-  if (focusReply) showTab('reply');
+  if (focusReply) showTab('chat');
   openSheet('sheet');
   loadAi().then(() => { if (focusReply && $('replyform').style.display !== 'none') $('replytext').focus(); });
   return loaded.then(() => true);
@@ -804,8 +808,8 @@ async function loadDay(live) {
 }
 function drawRows(old) {
   const q = $('q').value.toLowerCase();
-  const list = rows.filter((x) => !q || (x.body + ' ' + x.sender_name + ' ' + x.sender_number).toLowerCase().includes(q)).reverse();
-  const box = $('list'); box.textContent = '';
+  const list = rows.filter((x) => !q || (x.body + ' ' + x.sender_name + ' ' + x.sender_number).toLowerCase().includes(q));
+  const box = $('list'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80; box.textContent = '';
   if (!list.length) { box.append(el('div', { className: 'empty', textContent: 'No messages for this day.' })); return; }
   // the message Jarvis opened: the same second, or failing that the same minute
   const hit = hlTime && (list.find((x) => x.time === hlTime) || list.find((x) => (x.time || '').slice(0, 16) === hlTime.slice(0, 16)));
@@ -825,7 +829,9 @@ function drawRows(old) {
     } else if (x.has_media === 'true') m.append(el('span', { className: 'att', textContent: 'Attachment not downloaded' }));
     box.append(m);
   }
+  // like WhatsApp: the newest message sits at the bottom, by the typing box; a live update keeps your place if you scrolled up
   if (hit && !old) requestAnimationFrame(() => box.querySelector('.m.hl')?.scrollIntoView({ block: 'center', behavior: REDUCE() ? 'auto' : 'smooth' }));
+  else if (!old || atEnd) box.scrollTop = box.scrollHeight;
 }
 $('gsearch').oninput = drawGroups;
 $('date').onchange = () => loadDay(false);
@@ -1122,7 +1128,7 @@ async function loadAi() {
   const name = cur.group;
   ai = null; $('tab-books').hidden = $('tab-records').hidden = true; $('bookslist').textContent = $('recordslist').textContent = $('recordscount').textContent = ''; books = []; records = []; if (tab === 'books' || tab === 'records') showTab('agent');
   $('aipanel').style.display = $('replyform').style.display = $('replyoff').style.display = 'none';
-  $('replytext').value = ''; say('replystatus', '');
+  $('replytext').value = ''; $('replytext').style.height = ''; say('replystatus', '');
   await loadAgents();
   const r = await get('/api/group?group=' + enc(name)), j = await r.json();
   if (!cur || cur.group !== name) return;
@@ -1304,9 +1310,14 @@ $('replyform').onsubmit = async (e) => {
   } catch (err) { result = [err.message || 'Could not send', true]; }
   $('sendreply').disabled = false;
   if (cur.group !== name) return;
-  if (!result[1] && $('replytext').value === text) $('replytext').value = '';
+  if (!result[1] && $('replytext').value === text) { $('replytext').value = ''; growReply(); }
   say('replystatus', ...result);
+  if (!result[1]) { loadDay(true); setTimeout(() => { if ($('replystatus').textContent === 'Sent') say('replystatus', ''); }, 3000); }
 };
+// like WhatsApp: the box grows with the text; Enter sends, Shift+Enter makes a new line
+const growReply = () => { const t = $('replytext'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 160) + 'px'; };
+$('replytext').oninput = growReply;
+$('replytext').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('replyform').requestSubmit(); } };
 
 poll(); loadAgents().catch(() => {}).then(loadJourneys);
 // the page arrives: header, rail and panels rise in, and the small labels decode
