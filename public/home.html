@@ -402,6 +402,10 @@
   .m { max-width: 86%; align-self: flex-start; padding: 9px 13px; border-radius: 4px 14px 14px 14px; background: var(--bubble); border: 1px solid var(--stroke); }
   .m.mine { align-self: flex-end; border-radius: 14px 4px 14px 14px; background: #2a1d4d; border-color: rgba(167,139,250,.3); }
   .m.fresh { box-shadow: 0 0 0 2px rgba(244,114,182,.55); }
+  /* the message Jarvis opened */
+  .m.hl { border-color: #7dd3fc; box-shadow: 0 0 0 2px rgba(125,211,252,.7), 0 0 26px rgba(125,211,252,.35); animation: hlpulse 1.6s ease-in-out 3; }
+  @keyframes hlpulse { 50% { box-shadow: 0 0 0 4px rgba(125,211,252,.9), 0 0 40px rgba(125,211,252,.55); } }
+  @media (prefers-reduced-motion: reduce) { .m.hl { animation: none; } }
   .m .who { font-size: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
   .m .who b { color: #f9a8d4; } .m.mine .who b { color: #c4b5fd; }
   .m .who span { color: var(--mute); font: 11px var(--mono); }
@@ -487,7 +491,6 @@
     <div class="stagehead">
       <h2 id="docktitle">The <em>crew</em></h2>
       <span class="muted" id="docksub"></span>
-      <button class="btn" id="jarvisbtn" type="button" aria-pressed="false">Turn on Jarvis</button>
       <button class="btn" id="wakebtn" type="button" aria-haspopup="dialog">Wake word</button>
       <input class="field" id="cardsearch" type="search" placeholder="Find an agent or group" aria-label="Find an agent or group">
       <span class="muted" id="jarvisnote" role="status" aria-live="polite"></span>
@@ -918,16 +921,24 @@ TABS.forEach((b, i) => {
   };
 });
 showTab(tab);
-function pick(name, focusReply) {
+// show: Jarvis opening a group at one message ({ time }), which stays highlighted
+let hlTime = '';
+function pick(name, focusReply, show) {
   const g = groups.find((x) => x.group === name);
-  if (!g) return;
+  if (!g) return Promise.resolve(false);
   cur = g;
   $('title').textContent = cur.group;
   knownIds = new Set();
-  fillDates(false); drawGroups(); loadDay(false);
+  hlTime = show?.time || '';
+  fillDates(false);
+  const day = hlTime.slice(0, 10);
+  if (day && cur.dates.includes(day)) $('date').value = day;
+  if (show) { $('q').value = ''; showTab('chat'); }
+  drawGroups(); const loaded = loadDay(false);
   if (focusReply) showTab('reply');
   openSheet('sheet');
   loadAi().then(() => { if (focusReply && $('replyform').style.display !== 'none') $('replytext').focus(); });
+  return loaded.then(() => true);
 }
 async function loadDay(live) {
   if (!cur || !$('date').value) { $('list').replaceChildren(el('div', { className: 'empty', textContent: 'No messages.' })); return; }
@@ -943,10 +954,12 @@ function drawRows(old) {
   const list = rows.filter((x) => !q || (x.body + ' ' + x.sender_name + ' ' + x.sender_number).toLowerCase().includes(q)).reverse();
   const box = $('list'); box.textContent = '';
   if (!list.length) { box.append(el('div', { className: 'empty', textContent: 'No messages for this day.' })); return; }
+  // the message Jarvis opened: the same second, or failing that the same minute
+  const hit = hlTime && (list.find((x) => x.time === hlTime) || list.find((x) => (x.time || '').slice(0, 16) === hlTime.slice(0, 16)));
   for (const x of list) {
     const mine = x.from_me === 'true';
     const num = x.sender_number && !mine ? (x.sender_number.startsWith('lid:') ? 'number hidden' : '+' + x.sender_number.replace(/^\+/, '')) : '';
-    const m = el('div', { className: 'm' + (mine ? ' mine' : '') + (old && !old.has(x.message_id) ? ' fresh' : '') }, [
+    const m = el('div', { className: 'm' + (mine ? ' mine' : '') + (old && !old.has(x.message_id) ? ' fresh' : '') + (x === hit ? ' hl' : '') }, [
       el('div', { className: 'who' }, [el('b', { textContent: mine ? 'You' : (x.sender_name || 'Unknown') }), num ? el('span', { textContent: num }) : null, el('span', { textContent: (x.time || '').slice(11, 16) })]),
     ]);
     if (x.body) m.append(el('div', { className: 'tx', textContent: x.body }));
@@ -959,6 +972,7 @@ function drawRows(old) {
     } else if (x.has_media === 'true') m.append(el('span', { className: 'att', textContent: 'Attachment not downloaded' }));
     box.append(m);
   }
+  if (hit && !old) requestAnimationFrame(() => box.querySelector('.m.hl')?.scrollIntoView({ block: 'center', behavior: REDUCE() ? 'auto' : 'smooth' }));
 }
 $('gsearch').oninput = drawGroups;
 $('date').onchange = () => loadDay(false);
@@ -1978,57 +1992,85 @@ setInterval(() => { if (document.hidden) loadJourneys(); }, 20000);
 // ---------------- Jarvis: say the wake word, ask, hear the answer (jarvis.js on the server) ----------------
 // The browser hears the words (Chrome or Edge) and reads the answer aloud; the server only writes the answer.
 // Turned on with the button (the browser asks for the microphone). The hub's ring of bars shows what Jarvis is doing.
-var J = { on: false, mode: 'idle', rec: null, sess: null, q: '', qBase: '', timer: 0, cap: 0, restartT: 0, raf: 0, last: 0, painted: 0, lv: 0, t: 0, ph: 0, voiceUntil: 0, mic: null, ctx: null, an: null, buf: null };
+var J = { on: false, netFails: 0, mode: 'idle', rec: null, sess: null, q: '', qBase: '', timer: 0, cap: 0, restartT: 0, raf: 0, last: 0, painted: 0, lv: 0, t: 0, ph: 0, voiceUntil: 0, mic: null, ctx: null, an: null, buf: null };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const J_PAUSE_MS = 5000, J_MAX_LISTEN_MS = 30000;
+const J_PAUSE_MS = 5000, J_MAX_LISTEN_MS = 30000, J_FOLLOW_MS = 20000;
 const J_COL = { idle: '#a78bfa', listening: '#7dd3fc', thinking: '#c084fc', speaking: '#f472b6' };
 const J_WORD = { idle: '', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING' };
 const jReduced = matchMedia('(prefers-reduced-motion: reduce)');
 const wakeWord = () => localStorage.getItem('jarvis.wake') || 'wake up jarvis';
-const wakeRe = () => new RegExp(wakeWord().toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
-  .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^\\p{L}\\p{N}]*'), 'iu');
+// the wake word, heard loosely: the browser often writes "Jervis" or "Javis" for "Jarvis"
+function jEdit(a, b) {
+  const p = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = p[0]; p[0] = i;
+    for (let j = 1; j <= b.length; j++) { const t = p[j]; p[j] = Math.min(p[j] + 1, p[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+  }
+  return p[b.length];
+}
+function wakeFind(all) {
+  const want = wakeWord().toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const got = [...all.toLowerCase().matchAll(/[\p{L}\p{N}]+/gu)];
+  const near = (w, x) => jEdit(w, x) <= (x.length <= 3 ? 0 : x.length <= 5 ? 1 : 2);
+  for (let i = 0; i + want.length <= got.length; i++) {
+    if (want.every((x, k) => near(got[i + k][0], x))) { const last = got[i + want.length - 1]; return { index: got[i].index, end: last.index + last[0].length }; }
+  }
+  return null;
+}
 const jNote = (text, bad) => say('jarvisnote', text, bad);
 const jIdleNote = () => jNote(`Say "${wakeWord()}", or tap the middle of the circle.`);
 
-function jarvisButton() {
-  const b = $('jarvisbtn');
-  if (!SR) { b.disabled = true; b.title = 'Use Chrome or Edge to talk to Jarvis'; return; }
-  b.textContent = J.on ? 'Jarvis on' : 'Turn on Jarvis';
-  b.setAttribute('aria-pressed', String(J.on));
-  b.classList.toggle('primary', J.on);
-}
+// Jarvis starts by itself when the page opens; if it stops (no microphone, an error), a tap on the circle starts it again
 async function jarvisOn() {
   if (J.on || !SR) return;
-  J.on = true; jarvisButton(); jNote('Asking for the microphone…');
+  J.on = true; J.netFails = 0; jNote('Asking for the microphone…');
   try {
     J.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-    J.ctx = new AudioContext(); J.an = J.ctx.createAnalyser(); J.an.fftSize = 512;
-    J.ctx.createMediaStreamSource(J.mic).connect(J.an); J.buf = new Uint8Array(J.an.fftSize);
+    if (/\bEdg\//.test(navigator.userAgent)) {
+      // Edge sends back empty words while another part of the page holds the microphone: let go of it there
+      J.mic.getTracks().forEach((t) => t.stop()); J.mic = null;
+    } else {
+      J.ctx = new AudioContext(); J.an = J.ctx.createAnalyser(); J.an.fftSize = 512;
+      J.ctx.createMediaStreamSource(J.mic).connect(J.an); J.buf = new Uint8Array(J.an.fftSize);
+    }
   } catch {
-    jarvisOff(); return jNote('Jarvis needs the microphone. Allow it in the browser and try again.', true);
+    jarvisOff(); return jNote('Jarvis needs the microphone. Allow it in the browser, then tap the middle of the circle.', true);
   }
   if (!J.on) return;
   setMode('idle'); jIdleNote(); jarvisListen();
   if (!J.raf) J.raf = requestAnimationFrame(jarvisFrame);
 }
 function jarvisOff() {
-  J.on = false; clearTimeout(J.timer); clearTimeout(J.cap); clearTimeout(J.restartT);
+  J.on = false; clearTimeout(J.timer); clearTimeout(J.cap); clearTimeout(J.restartT); clearTimeout(J.greetT);
   const r = J.rec; J.rec = null; try { r?.abort(); } catch {}
   speechSynthesis.cancel();
   J.mic?.getTracks().forEach((t) => t.stop()); J.ctx?.close().catch(() => {});
   J.mic = J.ctx = J.an = null; J.mode = 'idle'; J.lv = 0;
-  jarvisButton(); jNote(''); jarvisPaint();
+  jNote(''); jarvisPaint();
 }
 // one recognition session; Chrome ends it now and then, so it starts again while Jarvis waits or listens
 function jarvisListen() {
   if (!J.on || J.rec || J.mode === 'thinking' || J.mode === 'speaking') return;
   const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = navigator.language || 'en-US';
-  r.onresult = (e) => { if (J.rec !== r) return; let all = ''; for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + ' '; jarvisHeard(all, r); };
-  r.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { jarvisOff(); jNote('Jarvis needs the microphone. Allow it in the browser and try again.', true); } };
+  r.onresult = (e) => { if (J.rec !== r) return; J.netFails = 0; let all = ''; for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + ' '; jarvisHeard(all, r); };
+  r.onerror = (e) => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return; // quiet room, or we stopped it
+    // the speech service drops long sessions now and then: start again by itself (onend does), give up only if it keeps failing
+    if (e.error === 'network' && ++J.netFails < 4) { console.warn('jarvis speech: network, reconnecting'); return; }
+    const why = {
+      'not-allowed': 'Jarvis needs the microphone. Allow it in the browser, then tap the middle of the circle.',
+      'service-not-allowed': 'This browser does not let Jarvis turn speech into words. Use Google Chrome.',
+      network: 'Jarvis lost the speech service (check the internet). Tap the middle of the circle to start again.',
+      'audio-capture': 'No microphone found. Check that one is plugged in and allowed.',
+      'language-not-supported': `Speech in "${r.lang}" is not supported here.`,
+    }[e.error] || `Jarvis cannot hear (${e.error}).`;
+    console.warn('jarvis speech error:', e.error);
+    jarvisOff(); jNote(why, true);
+  };
   r.onend = () => {
     if (J.rec !== r) return;
     J.rec = null; if (J.mode === 'listening') { J.qBase = J.q; J.sess = null; } // what was said so far is kept
-    clearTimeout(J.restartT); J.restartT = setTimeout(jarvisListen, 250);
+    clearTimeout(J.restartT); J.restartT = setTimeout(jarvisListen, J.netFails ? 2000 * J.netFails : 250); // after a dropped connection, wait a little longer
   };
   J.rec = r;
   try { r.start(); } catch { J.rec = null; }
@@ -2037,18 +2079,23 @@ function jarvisListen() {
 function jarvisRestart() { const r = J.rec; J.rec = null; try { r?.abort(); } catch {} clearTimeout(J.restartT); J.restartT = setTimeout(jarvisListen, 250); }
 function jarvisHeard(all, r) {
   if (J.mode === 'idle') {
-    const m = wakeRe().exec(all);
-    if (!m) return;
-    J.sess = r; J.qBase = ''; J.q = all.slice(m.index + m[0].length).replace(/\s+/g, ' ').trim();
+    const m = wakeFind(all);
+    if (!m) return jNote(`Heard: "${all.trim().split(/\s+/).slice(-8).join(' ')}". Say "${wakeWord()}" to start.`);
+    J.sess = r; J.qBase = ''; J.q = all.slice(m.end).replace(/\s+/g, ' ').trim();
+    J.talk = []; // a new conversation
     setMode('listening');
     clearTimeout(J.cap); J.cap = setTimeout(jarvisAsk, J_MAX_LISTEN_MS);
+    // only the wake word, and no question right after it: Jarvis says hello first, then listens
+    clearTimeout(J.greetT); J.greetT = setTimeout(() => { if (J.on && J.mode === 'listening' && !/[\p{L}\p{N}]/u.test(J.q)) jarvisGreet(); }, 1500);
   } else if (J.mode === 'listening') {
     let cur = all;
-    if (J.sess === r) { const m = wakeRe().exec(all); if (m) cur = all.slice(m.index + m[0].length); }
+    const m = wakeFind(all); if (m) cur = all.slice(m.end); // the wake word said again is not part of the question
     J.q = `${J.qBase} ${cur}`.replace(/\s+/g, ' ').trim();
+    clearTimeout(J.cap); J.cap = setTimeout(jarvisAsk, J_MAX_LISTEN_MS); // talking now: the quiet window no longer counts
   } else return;
   jNote(J.q ? `"${J.q}"` : 'Listening…');
-  clearTimeout(J.timer); J.timer = setTimeout(jarvisAsk, J_PAUSE_MS);
+  // just the wake word so far: give a little longer to start the question
+  clearTimeout(J.timer); J.timer = setTimeout(jarvisAsk, /[\p{L}\p{N}]/u.test(J.q) ? J_PAUSE_MS : J_PAUSE_MS + 3000);
 }
 // a tap on the middle: turn Jarvis on, listen without the wake word, or stop it speaking
 function jarvisTap() {
@@ -2061,22 +2108,56 @@ function jarvisTap() {
   clearTimeout(J.timer); J.timer = setTimeout(jarvisAsk, J_PAUSE_MS + 3000);
   clearTimeout(J.cap); J.cap = setTimeout(jarvisAsk, J_MAX_LISTEN_MS);
 }
+// say something out loud; the microphone is off meanwhile so Jarvis doesn't hear itself
+function jarvisSpeak(text, then) {
+  const r = J.rec; J.rec = null; try { r?.abort(); } catch {}
+  setMode('speaking');
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = navigator.language || 'en-US';
+  u.onboundary = () => { J.voiceUntil = performance.now() + 260; };
+  u.onend = u.onerror = () => { if (!J.on || J.mode !== 'speaking') return; then(); };
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function jarvisGreet() {
+  clearTimeout(J.timer); clearTimeout(J.cap);
+  const h = new Date().getHours();
+  const part = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  jarvisSpeak(`${part}, boss. I'm listening.`, () => {
+    J.sess = null; J.q = J.qBase = ''; setMode('listening'); jNote('Listening… ask your question.');
+    jarvisListen();
+    J.timer = setTimeout(jarvisAsk, J_PAUSE_MS + 3000);
+    J.cap = setTimeout(jarvisAsk, J_MAX_LISTEN_MS);
+  });
+}
+// the conversation is over: back to waiting for the wake word
+function jarvisSleep(note) {
+  clearTimeout(J.timer); clearTimeout(J.cap);
+  J.talk = []; J.q = J.qBase = ''; J.sess = null;
+  setMode('idle'); note ? jNote(note) : jIdleNote(); jarvisRestart();
+}
+const J_BYE = /^(ok(ay)?\s+)?(thanks?|thank\s+you|stop|that'?s\s+(all|it)|bye|good\s*bye|no\s+thanks?|nothing)\b/i;
 async function jarvisAsk() {
   clearTimeout(J.timer); clearTimeout(J.cap);
   if (!J.on || J.mode !== 'listening') return;
   const q = J.q.trim();
-  if (!q) { setMode('idle'); jIdleNote(); return jarvisRestart(); }
+  if (!/[\p{L}\p{N}]/u.test(q)) {
+    // nothing said: in a conversation that just means it's over; otherwise say so
+    return J.talk?.length ? jarvisSleep() : jarvisSleep("I didn't hear any words. Try again, a bit louder.");
+  }
+  if (J_BYE.test(q) && q.split(/\s+/).length <= 5) return jarvisSpeak("You're welcome, boss.", () => jarvisSleep());
   setMode('thinking'); jNote(`"${q}"`);
   const r = J.rec; J.rec = null; try { r?.abort(); } catch {} // don't hear its own voice
-  let answer;
-  try { answer = (await post('/api/jarvis', { question: q })).answer; } catch (e) { answer = e.message; }
+  let answer, ok = false, open = null;
+  try { ({ answer, open } = await post('/api/jarvis', { question: q, history: J.talk || [] })); ok = true; } catch (e) { answer = e.message; }
   if (!J.on) return;
-  setMode('speaking');
-  const u = new SpeechSynthesisUtterance(answer);
-  u.lang = navigator.language || 'en-US';
-  u.onboundary = () => { J.voiceUntil = performance.now() + 260; };
-  u.onend = u.onerror = () => { if (!J.on || J.mode !== 'speaking') return; setMode('idle'); jIdleNote(); jarvisListen(); };
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
+  if (open) pick(open.group, false, { time: open.time }).catch(() => {}); // "open that": the group opens while Jarvis speaks
+  if (ok) (J.talk ||= []).push({ q, a: answer });
+  // after the answer Jarvis keeps listening, so the next question needs no wake word; quiet for a while ends the talk
+  jarvisSpeak(answer, () => {
+    J.q = J.qBase = ''; J.sess = null; setMode('listening'); jNote('Anything else? Just ask, or say "thanks".');
+    jarvisListen();
+    J.cap = setTimeout(jarvisAsk, J_FOLLOW_MS);
+  });
 }
 function setMode(m) { J.mode = m; jarvisPaint(); }
 
@@ -2123,7 +2204,8 @@ function jarvisFrame(ts) {
     J.an.getByteTimeDomainData(J.buf);
     let sum = 0; for (const v of J.buf) { const x = (v - 128) / 128; sum += x * x; }
     target = Math.min(1, Math.sqrt(sum / J.buf.length) * 6);
-  } else if (J.mode === 'speaking') target = jVoice(J.t) * (performance.now() < J.voiceUntil ? 1 : 0.7);
+  } else if (J.mode === 'listening') target = 0.25 + 0.15 * Math.sin(J.t * 3); // no mic level (Edge): a calm pulse
+  else if (J.mode === 'speaking') target = jVoice(J.t) * (performance.now() < J.voiceUntil ? 1 : 0.7);
   J.lv += (target - J.lv) * 0.3;
   if (ts - J.painted > 33) { J.painted = ts; jarvisPaint(); } // about 30 frames a second is plenty
   if (!jReduced.matches) J.raf = requestAnimationFrame(jarvisFrame);
@@ -2131,7 +2213,6 @@ function jarvisFrame(ts) {
 jReduced.addEventListener('change', () => { if (J.on && !J.raf && !jReduced.matches) J.raf = requestAnimationFrame(jarvisFrame); jarvisPaint(); });
 
 // ---- the buttons and the wake word box ----
-$('jarvisbtn').onclick = () => (J.on ? jarvisOff() : jarvisOn());
 const closeWake = () => { $('wakepop').hidden = true; };
 $('wakebtn').onclick = () => {
   const pop = $('wakepop');
@@ -2150,7 +2231,7 @@ $('wakesave').onclick = () => {
 $('wakeinput').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('wakesave').click(); } };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('wakepop').hidden) { closeWake(); $('wakebtn').focus(); } });
 document.addEventListener('pointerdown', (e) => { const p = $('wakepop'); if (!p.hidden && !p.contains(e.target) && e.target !== $('wakebtn')) closeWake(); });
-jarvisButton();
+if (SR) jarvisOn(); else jNote('Use Chrome or Edge to talk to Jarvis.');
 </script>
 </body>
 </html>

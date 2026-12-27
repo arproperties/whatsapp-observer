@@ -20,7 +20,7 @@ import QRCode from 'qrcode';
 import { CSV_HEADER, safeName, csvLine, groupFolder, writeAtomic, writeMedia, findMessage, setMediaFile, tidyGroups, loginLimiter, parseCsv } from './lib.js';
 import { createReplies, claude, UserError } from './replies.js';
 import { DestError } from './destinations.js';
-import { buildContext, askJarvis, dailyCounter, JARVIS_MAX_QUESTION } from './jarvis.js';
+import { buildContext, askJarvis, dailyCounter, parseOpen, JARVIS_MAX_QUESTION } from './jarvis.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.DATA_DIR || path.join(HERE, 'data');
@@ -648,7 +648,11 @@ const server = http.createServer(async (req, res) => {
       const key = liveSetting('CLAUDE_API_KEY');
       if (!key) return json(res, 400, { error: 'No Claude key on this server yet' });
       if (!jarvisOk()) return json(res, 429, { error: 'Jarvis has answered enough questions for today' });
-      try { return json(res, 200, { answer: await askJarvis({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6', question, context: jarvisContext() }) }); }
+      try {
+        const text = await askJarvis({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6', question, context: jarvisContext(), history: b.history });
+        const { say, open } = parseOpen(text, listGroups()); // "open that group" comes back as a group (and message) to show
+        return json(res, 200, { answer: say || 'Done.', open });
+      }
       catch (e) { log('jarvis:', e.message); return json(res, 502, { error: 'Jarvis could not answer right now' }); }
     }
 

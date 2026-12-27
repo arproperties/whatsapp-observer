@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildContext, dailyCounter, JARVIS_PER_GROUP, JARVIS_MAX_CHARS } from '../jarvis.js';
+import { buildContext, dailyCounter, historyText, cleanHistory, parseOpen, JARVIS_PER_GROUP, JARVIS_MAX_CHARS, JARVIS_MAX_TURNS } from '../jarvis.js';
 
 const msg = (time, body, extra = {}) => ({ time, name: 'Ali', fromMe: false, type: 'text', body, ...extra });
 
@@ -40,4 +40,26 @@ test('daily counter stops at the limit and resets the next day', () => {
   assert.equal(ok(), true); assert.equal(ok(), true); assert.equal(ok(), false);
   day = 'b';
   assert.equal(ok(), true);
+});
+
+test('history: the last few turns, cleaned, as text before the question', () => {
+  assert.equal(historyText(undefined), '');
+  assert.equal(historyText('nope'), '');
+  const many = Array.from({ length: 9 }, (_, i) => ({ q: `q${i}`, a: `a${i}` }));
+  const turns = cleanHistory([...many, { q: 'no answer' }, { q: '  spaced\n  out ', a: 'ok' }]);
+  assert.equal(turns.length, JARVIS_MAX_TURNS);
+  assert.deepEqual(turns.at(-1), { q: 'spaced out', a: 'ok' });
+  const text = historyText([{ q: 'Which agents are on?', a: 'Two: Accounting and Test.' }]);
+  assert.equal(text, 'Earlier in this talk:\nBoss: Which agents are on?\nJarvis: Two: Accounting and Test.\n\n');
+});
+
+test('open: the [[open: …]] line is taken off the spoken answer and kept only for a real group', () => {
+  const groups = ['Accounting', 'JVC School Project'];
+  assert.deepEqual(parseOpen('Opening the leak message in Accounting.\n[[open: accounting | 2026-12-27 10:05:12]]', groups),
+    { say: 'Opening the leak message in Accounting.', open: { group: 'Accounting', time: '2026-12-27 10:05:12' } });
+  assert.deepEqual(parseOpen('Opening JVC School. [[open: JVC School Project]]', groups),
+    { say: 'Opening JVC School.', open: { group: 'JVC School Project', time: '' } });
+  assert.deepEqual(parseOpen('Here it is. [[open: Nowhere | 2026-12-27 10:05]]', groups), { say: 'Here it is.', open: null });
+  assert.deepEqual(parseOpen('Opening. [[open: Accounting | yesterday]]', groups), { say: 'Opening.', open: { group: 'Accounting', time: '' } });
+  assert.deepEqual(parseOpen('Two agents are on.', groups), { say: 'Two agents are on.', open: null });
 });
