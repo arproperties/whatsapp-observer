@@ -424,6 +424,7 @@
       </div>
       <label class="check"><input type="checkbox" id="aicommon"> Common way: the rules decide (reply, keep a record, or stay quiet)</label>
       <label class="check" id="bookscheck"><input type="checkbox" id="aibooks"> Check transactions (expenses and income) instead of replying</label>
+      <label class="check"><input type="checkbox" id="annon"> Announce new messages out loud (on this device)</label>
       <span class="muted" id="aistatus" role="status"></span>
       <div class="pausebox" id="pausebox">
         <label class="h">Pause</label>
@@ -794,6 +795,7 @@ function pick(name, focusReply, show) {
   drawGroups(); const loaded = loadDay(false);
   if (focusReply) showTab('chat');
   openSheet('sheet');
+  $('annon').checked = !annMuted().includes(cur.group);
   loadAi().then(() => { if (focusReply && $('replyform').style.display !== 'none') $('replytext').focus(); });
   return loaded.then(() => true);
 }
@@ -847,6 +849,7 @@ async function loadJourneys() {
     const r = await get('/api/journeys'); if (!r.ok) return;
     const j = await r.json();
     journeys = (j.list || []).sort((a, b) => a.at - b.at);
+    announceNew(journeys);
     $('usage').textContent = `AI checks ${j.checks} / ${j.limit} today`;
     drawCards();
   } catch {}
@@ -1495,7 +1498,7 @@ document.querySelectorAll('.glass').forEach((g) => g.addEventListener('mouseente
 setInterval(poll, 4000);
 // journeys move quickly while the AI works: look every 2 seconds, less often when the tab is hidden
 setInterval(() => { if (!document.hidden) loadJourneys(); }, 2000);
-setInterval(() => { if (document.hidden) loadJourneys(); }, 20000);
+setInterval(() => { if (document.hidden) loadJourneys(); }, 5000); // often enough for the spoken announcements
 
 // ---------------- Jarvis: say the wake word, ask, hear the answer (jarvis.js on the server) ----------------
 // The browser hears the words (Chrome or Edge) and reads the answer aloud; the server only writes the answer.
@@ -1668,6 +1671,57 @@ async function jarvisAsk() {
   });
 }
 function setMode(m) { J.mode = m; jarvisPaint(); }
+
+// ---- new messages, said out loud: "Hey boss, new message in Accounting from Ali." ----
+// Collected for a few seconds, so messages arriving together in several groups make one sentence. Never over other speech.
+// With Jarvis on, it then listens without the wake word, so "open and read it" or "yes" goes straight to Jarvis.
+const ANN_GATHER_MS = 4000, ANN_RETRY_MS = 3000;
+const annMuted = () => { try { return JSON.parse(localStorage.getItem('announce.off') || '[]'); } catch { return []; } };
+const annSeen = new Set(), annQ = new Map();
+let annReady = false, annT = 0;
+function announceNew(list) {
+  const off = annMuted();
+  for (const j of list) {
+    if (annSeen.has(j.id)) continue;
+    annSeen.add(j.id);
+    // what was there when the page opened, and messages typed on the linked phone, are not announced
+    if (!annReady || j.outcome === 'person' || off.includes(j.group)) continue;
+    const q = annQ.get(j.group) || { n: 0, name: j.name || '' };
+    q.n++; annQ.set(j.group, q);
+  }
+  annReady = true;
+  if (annQ.size && !annT) annT = setTimeout(annFlush, ANN_GATHER_MS);
+}
+const annList = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+function annText(q) {
+  const gs = [...q.keys()];
+  if (gs.length === 1) {
+    const { n, name } = q.get(gs[0]);
+    return n === 1 ? `Hey boss, new message in ${gs[0]}${name ? ' from ' + name : ''}.` : `Hey boss, ${n} new messages in ${gs[0]}. I can open the chat for you.`;
+  }
+  const names = gs.length > 4 ? [...gs.slice(0, 3), `${gs.length - 3} more groups`] : gs;
+  return `Hey boss, new messages in ${annList(names)}. I can open the chats for you.`;
+}
+function annFlush() {
+  annT = 0;
+  if (!annQ.size) return;
+  if ((J.on && J.mode !== 'idle') || speechSynthesis.speaking) { annT = setTimeout(annFlush, ANN_RETRY_MS); return; } // someone is talking: wait
+  const text = annText(annQ); annQ.clear();
+  jNote(text);
+  if (!J.on) { const u = new SpeechSynthesisUtterance(text); u.lang = navigator.language || 'en-US'; speechSynthesis.speak(u); return; }
+  clearTimeout(J.timer); clearTimeout(J.cap);
+  J.talk = [{ q: 'Any new messages?', a: text }]; // so "read it" and "yes" make sense to Jarvis
+  jarvisSpeak(text, () => {
+    J.q = J.qBase = ''; J.sess = null; setMode('listening'); jNote('Say "open and read it", or "thanks".');
+    jarvisListen();
+    J.cap = setTimeout(jarvisAsk, J_FOLLOW_MS);
+  });
+}
+$('annon').onchange = () => {
+  const off = annMuted().filter((g) => g !== cur.group);
+  if (!$('annon').checked) off.push(cur.group);
+  localStorage.setItem('announce.off', JSON.stringify(off));
+};
 
 // ---- the ring of bars ----
 function jVoice(t) {
