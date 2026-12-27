@@ -88,6 +88,8 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
   // the page never gets a secret back, only whether one is set
   const view = (d) => ({ ...d, auth: { ...d.auth, secret: '', hasSecret: !!d.auth.secret } });
   const list = () => all().map(view);
+  // the names of the destinations that receive this group's records
+  const linked = (jid) => all().filter((d) => d.on && d.groups.includes(jid)).map((d) => d.name);
 
   function clean(b, old) {
     const text = (v, max, what) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length > max) throw new DestError(`${what} is too long (at most ${max} characters)`); return s; };
@@ -358,5 +360,5 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
     return { items: page.map(({ tx, ...x }) => ({ ...x, amount: tx?.amount, currency: tx?.currency, party: tx?.party, purpose: tx?.purpose, date: tx?.date })),
       next: from >= 0 && from + limit < rows.length ? cursor(page[page.length - 1]) : null };
   };
-  return { list, save: saveDest, remove, queue, tick, recover, again, preview, check, log: log_ };
+  return { list, linked, save: saveDest, remove, queue, tick, recover, again, preview, check, log: log_ };
 }

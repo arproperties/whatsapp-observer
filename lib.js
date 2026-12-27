@@ -16,6 +16,9 @@ export const groupFolder = (jid, subject) => {
   return n === '_' ? safeName(jid.split('@')[0]) : n;
 };
 
+// Replies sent by earlier versions ended with "AI Reply". New replies carry no label: the app remembers what it sent instead.
+export const signed = (text) => /(^|\n)\W*AI Reply\W*$/i.test(text || '');
+
 export function parseCsv(text) {
   const rows = []; let row = [], cell = '', quoted = false;
   const t = text.replace(/^\uFEFF/, '');

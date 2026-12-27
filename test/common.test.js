@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createRecords, question, COMMON, commonPrompt, commonContent } from '../common.js';
-import { claude } from '../replies.js';
+import { claude, createReplies } from '../replies.js';
 
 const J = '120@g.us', MIN = 60000, T0 = 1_800_000_000_000;
 const store = () => { const data = fs.mkdtempSync(path.join(os.tmpdir(), 'common-')); return { data, r: createRecords({ data }) }; };
@@ -172,7 +172,7 @@ test('the prompt says None where there are no rules, persona or destinations', (
   const p = commonPrompt({ agent: { name: 'Dev', persona: '' }, rules: '', group: 'G', destinations: [] });
   assert.match(p, /<group_rules>\nNone\.\n<\/group_rules>/);
   assert.match(p, /<destinations>\nNone\.\n<\/destinations>/);
-  assert.match(p, /<persona>\nNone given/);
+  assert.match(p, /<persona>\nNone given: learn your role from the group rules\.\n<\/persona>/);
 });
 test('the content labels new messages and lists the known records with asked', () => {
   const known = [{ id: 'k1', summary: 'Fuel AED 50', details: {}, missing: 'receipt', asked: true }, { id: 'k2', removed: true, summary: 'Old' }];
@@ -212,4 +212,170 @@ test('claude().common sends the rules, chat and schema and returns the parsed an
     assert.match(beta, /server-side-fallback/);
     stop = 'max_tokens'; await assert.rejects(c.common(input), /no usable answer/);
   } finally { srv.close(); delete process.env.ANTHROPIC_BASE_URL; }
+});
+
+test('the prompt explains what asked means in the known records', () => {
+  assert.match(commonPrompt(about), /asked: true means the group was already asked for what is missing/);
+});
+test('messages with the old "AI Reply" label are ours', () => {
+  const out = commonContent({ known: [], context: [chat('a', 'On it\n\nAI Reply', { fromMe: true, name: 'Our' })], fresh: [chat('b', 'hi')], files: [] });
+  assert.match(out[0].text, /You \(AI\): On it/);
+});
+test('short @numbers are not phone mentions and stay in a question', () => {
+  assert.equal(question([{ summary: 'Unit @1203', missing: 'photo from @123456789012' }]), 'Check: Unit @1203\nPlease send: photo from.');
+});
+
+// ---------------- the common way inside the replies engine ----------------
+const say = (more = {}) => ({ id: 'm' + Math.random(), when: Date.now(), fromMe: false, type: 'chat', body: 'Filled diesel for 50 today', mediaFile: '', ...more });
+const AFTER_QUIET = () => Date.now() + 9000, AFTER_LONG = () => Date.now() + 46000;
+function engine({ group = {}, answer = {}, related = true, pace = () => 0, during, common } = {}) {
+  const sent = [], calls = { related: 0, reply: 0, common: [] }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'common-'));
+  const out = { reply: true, message: 'Noted', reason: 'why', records: [item()], ...answer };
+  const r = createReplies({
+    data, pace,
+    send: async (jid, text) => { sent.push(text); },
+    context: (jid, ids) => ({ group: 'Drivers', context: [], fresh: ids.map((id) => ({ id, time: 't', name: 'A', type: 'chat', body: 'q', media: '' })), images: [] }),
+    ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; return { reply: true, message: 'Old way', reason: '' }; },
+      common: async (input) => { calls.common.push(input); during?.(r); return common ? common(input, calls.common.length) : out; } }),
+  });
+  const agent = r.saveAgent({ name: 'Dev', persona: 'P' });
+  r.saveGroup(J, { agentId: agent.id, rules: 'Keep every fill-up', on: true, own: false, common: true, ...group });
+  return { r, sent, calls, data };
+}
+const trip = (r, id) => r.journeys().list.find((j) => j.id === id);
+const link = (r, more = {}) => r.destinations.save({ name: 'Fleet', on: true, url: 'http://app.test/x', sample: '{"a":1}', groups: [J], ...more });
+
+test('common off: the group works exactly as before', async () => {
+  const { r, sent, calls } = engine({ group: { common: false } });
+  assert.equal(r.settings(J).common, false);
+  r.onMessage(J, say()); await r.tick(AFTER_QUIET());
+  assert.deepEqual([calls.common.length, calls.related, calls.reply], [0, 1, 1]);
+  assert.deepEqual(sent, ['Old way']);
+});
+test('common on: one call, a record saved and a reply sent', async () => {
+  const { r, sent, calls } = engine(); const m = say();
+  r.onMessage(J, m); await r.tick(AFTER_QUIET()); await r.tick(AFTER_LONG());
+  assert.deepEqual([calls.common.length, calls.related, calls.reply], [1, 1, 0]);
+  const input = calls.common[0];
+  assert.deepEqual([input.agent.name, input.rules, input.group, input.destinations, input.known, input.fresh.length, input.files], ['Dev', 'Keep every fill-up', 'Drivers', [], [], 1, []]);
+  assert.deepEqual(sent, ['Noted']);
+  assert.equal(r.records(J)[0].summary, 'Fuel AED 50');
+  const j = trip(r, m.id);
+  assert.deepEqual([j.outcome, j.reply, j.steps.relevant.note, j.steps.reply.s], ['replied', 'Noted', 'Records: 1 saved', 'done']);
+});
+test('common on, nothing linked or asked: unrelated messages stop at the cheap check', async () => {
+  const { r, sent, calls } = engine({ related: false }); const m = say();
+  r.onMessage(J, m); await r.tick(AFTER_QUIET());
+  assert.deepEqual([calls.related, calls.common.length, sent.length], [1, 0, 0]);
+  assert.equal(trip(r, m.id).outcome, 'unrelated');
+});
+test('common with a destination linked: the long wait, no head start, no pre-check, records queued for it', async () => {
+  const { r, calls } = engine({ group: { headStart: 180 }, answer: { reply: false, message: '' } });
+  link(r); link(r, { name: 'Off', on: false }); link(r, { name: 'Other group', groups: ['9@g.us'] });
+  assert.deepEqual(r.destinations.linked(J), ['Fleet']);
+  const m = say(); r.onMessage(J, m);
+  await r.tick(AFTER_QUIET()); assert.equal(calls.common.length, 0);
+  await r.tick(AFTER_LONG());
+  assert.deepEqual([calls.related, calls.common.length, calls.common[0].destinations], [0, 1, ['Fleet']]);
+  assert.equal(r.destinations.log().items.length, 1);
+  assert.equal(r.destinations.log().items[0].status, 'queued');
+  assert.equal(trip(r, m.id).outcome, 'recorded');
+});
+test('common waits: 100 messages are kept when records are wanted, in batches of 12 with one reply at most; else 20', async () => {
+  const a = engine({ group: { commonAsk: true } });
+  for (let i = 0; i < 30; i++) a.r.onMessage(J, say({ id: 'n' + i }));
+  await a.r.tick(AFTER_LONG());
+  assert.deepEqual(a.calls.common.map((c) => c.fresh.length), [12, 12, 6]);
+  assert.equal(a.calls.common[1].context.length, 12);
+  assert.equal(a.sent.length, 1);
+  assert.equal(trip(a.r, 'n0').outcome, 'recorded');
+  assert.equal(trip(a.r, 'n29').outcome, 'replied');
+  const b = engine();
+  for (let i = 0; i < 30; i++) b.r.onMessage(J, say({ id: 'n' + i }));
+  await b.r.tick(AFTER_QUIET());
+  assert.equal(b.calls.common.flatMap((c) => c.fresh).length, 20);
+});
+test('phone mentions are stripped from the reply before it is sent', async () => {
+  const { r, sent } = engine({ answer: { message: 'Thanks @971501234567 for unit @12' } });
+  r.onMessage(J, say()); await r.tick(AFTER_QUIET());
+  assert.deepEqual(sent, ['Thanks for unit @12']);
+});
+test('common ask: one question after 10 quiet minutes, never twice, counted in the hourly cap', async () => {
+  const { r, sent } = engine({ group: { commonAsk: true }, common: (input, n) => ({ reply: n > 1, message: `R${n}`, reason: '', records: n === 1 ? [item()] : [] }) });
+  r.onMessage(J, say()); await r.tick(AFTER_LONG());
+  assert.equal(sent.length, 0);
+  await r.tick(Date.now() + 11 * MIN);
+  assert.deepEqual(sent, ['Check: Fuel AED 50\nPlease send: receipt.']);
+  assert.ok(r.records(J)[0].askedAt);
+  await r.tick(Date.now() + 45 * MIN); assert.equal(sent.length, 1);
+  for (let i = 0; i < 6; i++) { r.onMessage(J, say()); await r.tick(AFTER_LONG()); }
+  assert.equal(sent.length, 5); // the question and 4 replies
+});
+test('common ask: held back while the cap is reached, asked later', async () => {
+  const { r, sent } = engine({ group: { commonAsk: true } });
+  for (let i = 0; i < 5; i++) { r.onMessage(J, say()); await r.tick(AFTER_LONG()); }
+  assert.equal(sent.length, 5);
+  await r.tick(Date.now() + 11 * MIN);
+  assert.equal(sent.length, 5);
+  assert.ok(r.records(J).every((t) => !t.askedAt));
+  const now = Date.now; Date.now = () => now() + 61 * MIN;
+  try { await r.tick(Date.now()); } finally { Date.now = now; }
+  assert.match(sent[5], /^Check\. Please send the missing details:/);
+});
+test('common ask: marked before sending, and not within 30 minutes of the last one', async () => {
+  const { r, sent, data } = engine({ group: { commonAsk: true }, answer: { reply: false, message: '' }, pace: () => 3 * 864e5 });
+  r.onMessage(J, say()); await r.tick(AFTER_LONG()); await r.tick(Date.now() + 11 * MIN);
+  assert.ok(r.records(J)[0].askedAt, 'marked while the question is still waiting');
+  assert.equal(sent.length, 0);
+  r.onMessage(J, say()); await r.tick(AFTER_LONG()); await r.tick(Date.now() + 20 * MIN);
+  assert.equal(createRecords({ data }).view(J).filter((t) => t.askedAt).length, 1);
+});
+test('switching common asking on starts with what comes next', async () => {
+  const { r, sent } = engine({ answer: { reply: false, message: '' } });
+  r.onMessage(J, say()); await r.tick(AFTER_QUIET());
+  r.saveGroup(J, { commonAsk: true });
+  assert.ok(r.records(J)[0].askedAt);
+  await r.tick(Date.now() + 11 * MIN);
+  assert.equal(sent.length, 0);
+  r.saveGroup(J, { commonAsk: 'yes' }); assert.equal(r.settings(J).commonAsk, false);
+});
+test('cap reached: records still saved, no message', async () => {
+  const { r, sent, calls } = engine();
+  for (let i = 0; i < 5; i++) { r.onMessage(J, say()); await r.tick(AFTER_QUIET()); }
+  const m = say(); r.onMessage(J, m); await r.tick(AFTER_QUIET());
+  assert.deepEqual([calls.common.length, sent.length, r.records(J).length], [6, 5, 6]);
+  const j = trip(r, m.id);
+  assert.deepEqual([j.outcome, j.steps.reply.s, j.steps.reply.note], ['recorded', 'skip', 'Held back: 5 replies in the last hour']);
+});
+test('own off: a linked-phone message stops the AI; own on: it is read for records', async () => {
+  const a = engine(); const m = say(), p = say({ fromMe: true, body: 'I will check' });
+  a.r.onMessage(J, m); a.r.onMessage(J, p); await a.r.tick(AFTER_QUIET());
+  assert.equal(a.calls.common.length, 0);
+  assert.deepEqual([trip(a.r, m.id).outcome, trip(a.r, p.id).outcome], ['stood-down', 'person']);
+  const b = engine({ group: { own: true, books: false } }); const q = say({ fromMe: true });
+  b.r.onMessage(J, q); await b.r.tick(AFTER_QUIET());
+  assert.deepEqual([b.calls.common.length, b.r.records(J).length, b.sent.length], [1, 1, 1]);
+  b.r.onMessage(J, say({ fromMe: true, body: 'Noted' + ' by the app' })); await b.r.tick(AFTER_QUIET());
+  b.r.onMessage(J, say({ fromMe: true, body: b.sent[0] })); await b.r.tick(AFTER_QUIET()); // our own reply coming back
+  assert.equal(b.calls.common.length, 2);
+  const c = engine({ group: { books: true } }); // books is ignored for a common group
+  c.r.onMessage(J, say({ fromMe: true })); await c.r.tick(AFTER_QUIET());
+  assert.equal(c.calls.common.length, 0);
+});
+test('a file Claude refuses: the messages are read without it', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'common-')), seen = [];
+  const r = createReplies({ data, pace: () => 0, send: async () => {}, files: () => [{ id: 'x', block: {} }],
+    context: (jid, ids) => ({ group: 'G', context: [], fresh: ids.map((id) => ({ id, time: 't', name: 'A', type: 'chat', body: 'q' })), images: [] }),
+    ai: () => ({ related: async () => true, common: async (i) => { seen.push(i.files.length); if (i.files.length) throw Object.assign(new Error('bad file'), { status: 400 }); return { reply: false, message: '', reason: '', records: [] }; } }) });
+  const agent = r.saveAgent({ name: 'Dev' }); r.saveGroup(J, { agentId: agent.id, on: true, common: true });
+  const m = say(); r.onMessage(J, m); await r.tick(AFTER_QUIET());
+  assert.deepEqual(seen, [1, 0]);
+  assert.deepEqual([trip(r, m.id).outcome, trip(r, m.id).steps.relevant.note], ['noreply', 'Nothing to keep']);
+});
+test('common: nothing is sent when AI is turned off while it reads; the record page actions work', async () => {
+  const { r, sent } = engine({ during: (x) => x.saveGroup(J, { on: false }) });
+  r.onMessage(J, say()); await r.tick(AFTER_QUIET());
+  assert.equal(sent.length, 0);
+  assert.equal(r.markRecord(J, r.records(J)[0].id, 'remove'), true);
+  assert.deepEqual(r.records(J), []);
 });

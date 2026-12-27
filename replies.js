@@ -10,9 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
-import { writeAtomic } from './lib.js';
+import { writeAtomic, signed } from './lib.js';
 import { createBooks, booksPrompt, booksContent, BOOKS } from './books.js';
-import { commonPrompt, commonContent, COMMON } from './common.js';
+import { createRecords, question, commonPrompt, commonContent, COMMON } from './common.js';
 import { createDestinations, fillPrompt, fillContent } from './destinations.js';
 
 // The Pause step, set per group on the page: wait for this many quiet seconds (so a burst of messages is read together),
@@ -24,6 +24,8 @@ const MAX_WAIT_MS = 45000;        // once the head start is over, never wait lon
 const TOO_OLD_MS = 10 * 60000;    // don't answer old messages delivered late
 const SEND_BEFORE_MS = 2 * 60000; // a typed reply that can't go out by then fails instead of arriving late
 const REPLIES_PER_HOUR = 5;       // per group: an observer answers now and then, and a loop with another bot stops fast
+const ASK_EVERY_MS = 30 * 60000;  // common groups: at most one question about missing details in this time
+const noLabel = (text) => String(text || '').replace(/\s*\W*AI Reply\W*$/i, '').trim();
 const typingTime = (text) => Math.min(15000, Math.max(3000, 3000 + text.length * 40)); // how long "typing…" shows
 export const LIMITS = { name: 60, persona: 8000, rules: 4000, text: 4000 };
 
@@ -45,8 +47,7 @@ export const smallTalk = (text) => {
   const t = String(text || '').replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
   return !ANSWER.test(t) && ACK.test(t);
 };
-// Replies sent by earlier versions ended with "AI Reply". New replies carry no label: the app remembers what it sent instead.
-export const signed = (text) => /(^|\n)\W*AI Reply\W*$/i.test(text || '');
+export { signed };
 export function worthChecking(m) {
   if (m.type === 'image' && m.mediaFile) return true;
   const text = (m.body || '').trim();
@@ -196,7 +197,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   for (const d of [QUEUE, OUT]) fs.mkdirSync(d, { recursive: true });
   const save = (f, v) => writeAtomic(f, JSON.stringify(v, null, 1));
   const agents = () => readJSON(F.agents, []);
-  const settings = (jid) => ({ agentId: '', rules: '', on: false, own: true, learn: false, learnedAt: 0, quiet: PAUSE.quiet, headStart: 0, remind: false, remindAt: '08:30', remindedOn: '', books: false, booksAsk: false, ...readJSON(F.groups, {})[jid] });
+  const settings = (jid) => ({ agentId: '', rules: '', on: false, own: true, learn: false, learnedAt: 0, quiet: PAUSE.quiet, headStart: 0, remind: false, remindAt: '08:30', remindedOn: '', books: false, booksAsk: false, common: false, commonAsk: false, ...readJSON(F.groups, {})[jid] });
   const setStatus = (jid, text) => { const s = readJSON(F.status, {}); s[jid] = { at: new Date().toISOString(), text }; save(F.status, s); };
   const queueFile = (jid) => path.join(QUEUE, jid.replace(/[^\w@.-]/g, '_') + '.json');
   const clean = (v, max, what) => {
@@ -267,7 +268,8 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     const secs = (v, keep, min, max) => (v === undefined || v === null || v === '' ? keep : Math.min(max, Math.max(min, Math.round(Number(v)) || 0)));
     const next = { agentId: String(s.agentId || ''), rules: clean(s.rules, LIMITS.rules, 'Rules'), on: s.on === true, own: s.own !== false, learn: s.learn === true, learnedAt: was.learnedAt,
       quiet: secs(s.quiet, was.quiet, PAUSE.quietMin, PAUSE.quietMax), headStart: secs(s.headStart, was.headStart, 0, PAUSE.headStartMax),
-      remind: s.remind === true, remindAt: String(s.remindAt), remindedOn: was.remindedOn, books: s.books === true, booksAsk: s.booksAsk === true };
+      remind: s.remind === true, remindAt: String(s.remindAt), remindedOn: was.remindedOn, books: s.books === true, booksAsk: s.booksAsk === true,
+      common: s.common === true, commonAsk: s.commonAsk === true };
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(next.remindAt)) throw new UserError('Choose a time for the daily reminder');
     // switched on, or moved, to a time that has already passed: start tomorrow instead of sending one right now
     const t = local(Date.now());
@@ -277,6 +279,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     if (chosen?.jid && chosen.jid !== jid) throw new UserError('This agent belongs to another group');
     if (next.on && !next.agentId) throw new UserError('Choose an agent before turning AI replies on');
     if (next.books && next.booksAsk && !(was.books && was.booksAsk && was.on)) books.startAsking(jid);
+    if (next.common && next.commonAsk && next.on && !(was.common && was.commonAsk && was.on)) records.startAsking(jid);
     save(F.groups, { ...readJSON(F.groups, {}), [jid]: next });
     if (!next.on) { fs.rmSync(queueFile(jid), { force: true }); standDown(jid, 'AI replies were turned off', 'logged'); }
     return next;
@@ -359,6 +362,8 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     await send(jid, text, options);
   };
 
+  const markOurs = (jid) => (m) => (m.fromMe && sentBy(jid, m.body)?.ai ? { ...m, ai: true } : m); // our earlier AI replies
+
   // ---- paced sending: what the app writes by itself waits a while, then shows "typing…" ----
   // kind: 'reply', 'remind' or 'ask'. onDropped(outcome, why) is called when it is not sent after all.
   // Kept in memory only: a restart loses the messages still waiting (so none is ever sent late, or twice).
@@ -392,8 +397,9 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       finally { waiting = waiting.filter((x) => x !== w); } // only now: it holds back the group's next answer until here
     }
   }
-  const books = createBooks({ data, log, deliver: (jid, text) => paced(jid, text, { kind: 'ask',
-    onDropped: (outcome, why) => setStatus(jid, outcome === 'error' ? 'The question about missing details may not have been sent. Check the group.' : `Question about missing details not sent: ${why}`) }) });
+  const askDropped = (jid) => (outcome, why) => setStatus(jid, outcome === 'error' ? 'The question about missing details may not have been sent. Check the group.' : `Question about missing details not sent: ${why}`);
+  const books = createBooks({ data, log, deliver: (jid, text) => paced(jid, text, { kind: 'ask', onDropped: askDropped(jid) }) });
+  const records = createRecords({ data }); // the common way (see common.js)
   // other apps that receive the transactions (see destinations.js); their progress shows on the journeys as the "Send to" step
   const dests = createDestinations({ data, ai, log, files: mediaFile,
     journey: (ids, s, note) => ids.length && track({ ids }, (j) => { j.steps.deliver = step(s, note); }) });
@@ -405,7 +411,9 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     // Typed on the linked phone: a person answering, or (if the group allows it) a message to answer like any other.
     const mine = m.fromMe && sentBy(jid, m.body), ours = !!mine;
     if (mine?.ai) return; // written by the AI: not a person answering, so messages still waiting keep their turn
-    if (m.fromMe && ((!settings(jid).own && !settings(jid).books) || ours)) {
+    // Transactions groups read them too; a common group only does what its own setting says.
+    const cfg = settings(jid), reads = cfg.common ? cfg.own : cfg.own || cfg.books;
+    if (m.fromMe && (!reads || ours)) {
       humanAt.set(jid, Date.now()); fs.rmSync(queueFile(jid), { force: true });
       if (ours) return; // sent by this app: already on its journey
       standDown(jid, 'A person answered from the linked phone');
@@ -416,12 +424,20 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       const why = SKIPPED[m.type] || (m.type === 'chat' ? 'Small talk, like "ok boss", "thanks" or "good morning"' : 'Not something the AI reads');
       return newJourney(jid, m, 'skipped', step('skip', why), `${why}. Skipped for free.`);
     }
-    const reads = settings(jid).books, head = reads ? 0 : settings(jid).headStart * 1000;
+    const long = longWait(jid, cfg), head = long ? 0 : cfg.headStart * 1000;
     newJourney(jid, m, 'pending', step('done', 'Worth checking'), head ? 'Giving a person the first chance to answer' : 'Waiting for a pause in the chat');
     const q = readJSON(queueFile(jid), { jid, since: Date.now(), ids: [] });
-    q.last = Date.now(); q.ids = [...q.ids, m.id].slice(reads ? -100 : -20);
+    q.last = Date.now(); q.ids = [...q.ids, m.id].slice(long ? -100 : -20);
     save(queueFile(jid), q);
     if (head) track({ ids: [m.id] }, (j) => { j.until = q.since + head; });
+  }
+  // Records can come from any message (an invoice and its proof come minutes apart): wait longer and read them all.
+  function longWait(jid, cfg) {
+    if (!cfg.common) return cfg.books;
+    return cfg.commonAsk || linked(jid).length > 0;
+  }
+  function linked(jid) {
+    try { return dests.linked(jid); } catch (e) { log('destinations:', e.message); return []; } // a damaged file must not stop the other groups
   }
   function takeCheck() {
     const day = new Date().toISOString().slice(0, 10);
@@ -430,21 +446,22 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     save(F.usage, { day, checks: n + 1 });
     return true;
   }
-  const sentAt = new Map();
+  const sentAt = new Map(); // group -> when its latest replies and questions were queued
+  const lastHour = (jid, now = Date.now()) => (sentAt.get(jid) || []).filter((t) => now - t < 3600000);
   async function answer(jid, ids) {
     const started = Date.now(), cfg = settings(jid), agent = agents().find((a) => a.id === cfg.agentId);
     track({ ids }, (j) => { j.steps.wait = step('done', cfg.headStart ? 'Nobody answered in time' : 'The chat went quiet'); j.agent = agent?.name || j.agent; j.rules = (cfg.rules || '').slice(0, 160); });
     if (!cfg.on || !agent) return finish(ids, 'logged', 'relevant', 'skip', 'AI replies were turned off');
+    if (cfg.common) return runCommon(jid, ids, cfg);
     if (cfg.books) return readBooks(jid, ids, cfg);
     const stop = (outcome, text) => { setStatus(jid, text); finish(ids, outcome, 'relevant', outcome === 'error' ? 'fail' : 'skip', text); };
-    const recent = (sentAt.get(jid) || []).filter((t) => started - t < 3600000);
+    const recent = lastHour(jid, started);
     if (recent.length >= REPLIES_PER_HOUR) return stop('limit', `Paused: ${REPLIES_PER_HOUR} AI replies in the last hour`);
     const model = ai();
     if (!model) return stop('error', 'No Claude key on this server yet');
     if (!takeCheck()) return stop('limit', 'Daily AI limit reached');
     const input = { agent, rules: cfg.rules, ...context(jid, ids) };
-    const mark = (m) => (m.fromMe && sentBy(jid, m.body)?.ai ? { ...m, ai: true } : m); // our earlier AI replies
-    input.context = (input.context || []).map(mark); input.fresh = (input.fresh || []).map(mark);
+    input.context = (input.context || []).map(markOurs(jid)); input.fresh = (input.fresh || []).map(markOurs(jid));
     if (!input.fresh.length) return stop('skipped', 'The messages could not be read back');
     track({ ids }, (j) => { j.steps.relevant = step('now', 'Quick check: is this for the agent?'); });
     if (!(await model.related(input))) {
@@ -453,7 +470,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     }
     track({ ids }, (j) => { j.steps.relevant = step('done', `About ${agent.name}'s work`); j.steps.reply = step('now', 'Reading the chat and writing'); });
     const r = await model.reply(input);
-    const text = String(r.message || '').replace(/\s*\W*AI Reply\W*$/i, '').trim().slice(0, LIMITS.text);
+    const text = noLabel(r.message).slice(0, LIMITS.text);
     const reason = String(r.reason || '').slice(0, 600);
     if (!r.reply || !text) {
       setStatus(jid, `No reply needed. ${reason}`.trim());
@@ -482,8 +499,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       if (!model) return stop('error', 'No Claude key on this server yet');
       if (!takeCheck()) return stop('limit', 'Daily AI limit reached');
       track({ ids: partIds }, (j) => { j.steps.relevant = step('now', 'Reading for transactions'); });
-      const mark = (m) => (m.fromMe && sentBy(jid, m.body)?.ai ? { ...m, ai: true } : m);
-      const input = { group, rules: cfg.rules, known: books.known(jid, Date.now()), context: [...earlier, ...fresh.slice(0, i)].slice(-30).map(mark), fresh: part, files: files(jid, part) };
+      const input = { group, rules: cfg.rules, known: books.known(jid, Date.now()), context: [...earlier, ...fresh.slice(0, i)].slice(-30).map(markOurs(jid)), fresh: part, files: files(jid, part) };
       // one unreadable file makes Claude refuse the whole request: read the messages without the files then
       const found = await model.books(input).catch((e) => { if (e.status !== 400 || !input.files.length) throw e; log('transactions: files refused', jid, e.message); return model.books({ ...input, files: [] }); });
       const r = books.record(jid, found, part);
@@ -494,13 +510,78 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     }
     setStatus(jid, total.added + total.updated ? `Transactions: ${total.added} new, ${total.updated} updated` : 'No transaction in the last messages');
   }
+  // The common way: one call per batch decides the records and the reply, from the group's rules (see common.js).
+  async function runCommon(jid, ids, cfg) {
+    const started = Date.now(), agent = agents().find((a) => a.id === cfg.agentId);
+    const { group, context: earlier = [], fresh = [], images = [] } = context(jid, ids);
+    if (!fresh.length) return finish(ids, 'skipped', 'relevant', 'skip', 'The messages could not be read back');
+    const destinations = linked(jid), mark = markOurs(jid);
+    const check = !destinations.length && !cfg.commonAsk; // nothing to record for others: the cheap "related?" check comes first
+    let answer = null; // one reply for the whole run: the latest the AI wrote
+    try {
+      for (let i = 0; i < fresh.length; i += BOOKS_AT_ONCE) {
+        const part = fresh.slice(i, i + BOOKS_AT_ONCE), partIds = part.map((m) => m.id), model = ai();
+        const stop = (outcome, why) => { setStatus(jid, why); finish(fresh.slice(i).map((m) => m.id), outcome, 'relevant', outcome === 'error' ? 'fail' : 'skip', why); };
+        if (!model) return stop('error', 'No Claude key on this server yet');
+        if (!takeCheck()) return stop('limit', 'Daily AI limit reached');
+        if (check && !i) {
+          track({ ids }, (j) => { j.steps.relevant = step('now', 'Quick check: is this for the agent?'); });
+          if (!(await model.related({ agent, rules: cfg.rules, group, context: earlier.map(mark), fresh: fresh.map(mark), images }))) {
+            setStatus(jid, 'Not related, no reply');
+            return finish(ids, 'unrelated', 'relevant', 'skip', `Not about ${agent.name}'s work`);
+          }
+        }
+        track({ ids: partIds }, (j) => { j.steps.relevant = step('now', 'Reading the chat'); });
+        const input = { agent, rules: cfg.rules, group, destinations, known: records.known(jid), context: [...earlier, ...fresh.slice(0, i)].slice(-30).map(mark), fresh: part.map(mark), files: files(jid, part) };
+        // one unreadable file makes Claude refuse the whole request: read the messages without the files then
+        const r = await model.common(input).catch((e) => { if (e.status !== 400 || !input.files.length) throw e; log('records: files refused', jid, e.message); return model.common({ ...input, files: [] }); });
+        const done = records.record(jid, r.records, part);
+        if (done.changed.length) dests.queue(jid, records.byIds(jid, done.changed));
+        const n = done.added + done.updated, note = n ? `Records: ${n} saved` : 'Nothing to keep';
+        const text = r.reply ? noLabel(r.message).replace(/@\d{6,}/g, '').replace(/ {2,}/g, ' ').trim().slice(0, LIMITS.text) : ''; // no phone mentions
+        const reason = String(r.reason || '').slice(0, 600), outcome = n ? 'recorded' : 'noreply';
+        track({ ids: partIds }, (j) => { j.steps.relevant = step(n || text ? 'done' : 'skip', note); });
+        setStatus(jid, text ? note : `${note}. ${reason}`.trim());
+        if (!text) { finish(partIds, outcome, null, '', note, { reason }); continue; }
+        if (answer) finish(answer.ids, answer.outcome, null, '', answer.note); // a later batch has the newer reply
+        answer = { ids: partIds, text, reason, note, outcome, kept: n > 0 };
+      }
+    } finally { // also after a problem in a later batch: what was already written still goes out
+      if (answer) sendAnswer(jid, answer, started);
+    }
+  }
+  function sendAnswer(jid, { ids, text, reason, kept }, started) {
+    // a reply that is not sent leaves the journey as "recorded" when something was saved
+    const drop = (outcome, why) => { setStatus(jid, why); finish(ids, kept ? 'recorded' : outcome, 'reply', outcome === 'error' ? 'fail' : 'skip', why, { reason, draft: text }); };
+    if (!active()) return drop('error', 'WhatsApp disconnected before the reply was sent');
+    if (!settings(jid).on) return drop('logged', 'Turned off before the reply was sent');
+    if ((humanAt.get(jid) || 0) > started) return drop('stood-down', 'A person answered first');
+    const recent = lastHour(jid);
+    if (recent.length >= REPLIES_PER_HOUR) return drop('limit', `Held back: ${REPLIES_PER_HOUR} replies in the last hour`);
+    sentAt.set(jid, [...recent, Date.now()]);
+    paced(jid, text, { ids, kind: 'reply', onDropped: drop, onSent: () => {
+      setStatus(jid, `Replied. ${reason}`.trim());
+      finish(ids, 'replied', 'reply', 'done', 'Sent to the group', { reason, reply: text, hour: recent.length + 1, perHour: REPLIES_PER_HOUR, repliedAt: Date.now() });
+    } });
+  }
+  // Common groups: ask once for what the records are missing. The question counts as one of the hour's messages.
+  function askCommon(jid, now) {
+    if (now - records.lastAsked(jid) < ASK_EVERY_MS) return;
+    const due = records.due(jid, now), recent = lastHour(jid);
+    if (!due.length || recent.length >= REPLIES_PER_HOUR) return; // cap reached: nothing is marked, so it is asked later
+    records.markAsked(jid, due.map((t) => t.id), now); // marked first, so a restart can never ask twice
+    sentAt.set(jid, [...recent, Date.now()]);
+    paced(jid, question(due), { kind: 'ask', onDropped: askDropped(jid) });
+    setStatus(jid, `Asked the group about ${due.length} record${due.length > 1 ? 's' : ''}`);
+  }
   const asking = new Set();
   function askForDetails(now) {
     return Promise.all(Object.keys(readJSON(F.groups, {})).map(async (jid) => {
-      const on = () => { const s = settings(jid); return s.on && s.books && s.booksAsk && active(); };
+      const on = () => { const s = settings(jid); return s.on && (s.common ? s.commonAsk : s.books && s.booksAsk) && active(); };
       if (asking.has(jid) || busy.has(jid) || fs.existsSync(queueFile(jid)) || !on()) return; // new messages first: they may hold the answer
       asking.add(jid);
-      try { const n = await books.ask(jid, now, on); if (n) setStatus(jid, `Asked the group about ${n} transaction${n > 1 ? 's' : ''}`); }
+      try {
+        if (settings(jid).common) return askCommon(jid, now); const n = await books.ask(jid, now, on); if (n) setStatus(jid, `Asked the group about ${n} transaction${n > 1 ? 's' : ''}`); }
       catch (e) { log('asking failed', jid, e.message); setStatus(jid, 'The question about missing details may not have been sent. Check the group.'); }
       finally { asking.delete(jid); }
     }));
@@ -594,8 +675,8 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       const file = path.join(QUEUE, f), q = readJSON(file, null);
       // one reply at a time: newer messages keep collecting until it is sent or dropped, so the AI then sees it in the chat
       if (!q || busy.has(q.jid) || replyWaiting(q.jid)) continue;
-      const cfg = settings(q.jid), head = cfg.books ? 0 : cfg.headStart * 1000;
-      const quiet = cfg.books ? BOOKS_QUIET_MS : cfg.quiet * 1000, longest = cfg.books ? BOOKS_MAX_WAIT_MS : head + MAX_WAIT_MS;
+      const cfg = settings(q.jid), long = longWait(q.jid, cfg), head = long ? 0 : cfg.headStart * 1000;
+      const quiet = long ? BOOKS_QUIET_MS : cfg.quiet * 1000, longest = long ? BOOKS_MAX_WAIT_MS : head + MAX_WAIT_MS;
       if (now - q.since < head) continue; // a person still has the first chance to answer
       if (now - q.last < quiet && now - q.since < longest) continue; // wait for a quiet moment
       fs.rmSync(file, { force: true });
@@ -614,5 +695,5 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     await flush(Math.max(now, Date.now())); // what was queued just now and is already due (no pace)
   }
   const usage = () => { const u = readJSON(F.usage, {}); return u.day === new Date().toISOString().slice(0, 10) ? u.checks : 0; };
-  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, flush, transactions: books.view, markTransaction: books.mark, destinations: dests };
+  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, flush, transactions: books.view, markTransaction: books.mark, records: records.view, markRecord: records.mark, destinations: dests };
 }
