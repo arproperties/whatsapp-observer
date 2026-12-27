@@ -228,12 +228,12 @@ test('short @numbers are not phone mentions and stay in a question', () => {
 // ---------------- the common way inside the replies engine ----------------
 const say = (more = {}) => ({ id: 'm' + Math.random(), when: Date.now(), fromMe: false, type: 'chat', body: 'Filled diesel for 50 today', mediaFile: '', ...more });
 const AFTER_QUIET = () => Date.now() + 9000, AFTER_LONG = () => Date.now() + 46000;
-function engine({ group = {}, answer = {}, related = true, pace = () => 0, during, common, active } = {}) {
+function engine({ group = {}, answer = {}, related = true, pace = () => 0, during, common, active, send } = {}) {
   const sent = [], calls = { related: 0, reply: 0, common: [] }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'common-'));
   const out = { reply: true, message: 'Noted', reason: 'why', records: [item()], ...answer };
   const r = createReplies({
     data, pace, active,
-    send: async (jid, text) => { sent.push(text); },
+    send: send || (async (jid, text) => { sent.push(text); }),
     context: (jid, ids) => ({ group: 'Drivers', context: [], fresh: ids.map((id) => ({ id, time: 't', name: 'A', type: 'chat', body: 'q', media: '' })), images: [] }),
     ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; return { reply: true, message: 'Old way', reason: '' }; },
       common: async (input) => { calls.common.push(input); during?.(r); return common ? common(input, calls.common.length) : out; } }),
@@ -423,6 +423,13 @@ test('a dropped question says it was not sent, and why', async () => {
   const b = await waitingQuestion(); b.r.saveGroup(J, { on: false }); await b.r.flush(Date.now() + 2 * 864e5);
   assert.equal(b.r.status(J).text, 'The question was not sent: AI was turned off.');
   assert.deepEqual([a.sent.length, b.sent.length], [0, 0]);
+});
+test('a send that fails after the last check may have gone out: still known as ours', async () => {
+  let up = true;
+  const { r, data } = await waitingQuestion({ active: () => up, send: async (jid, text, o) => { assert.equal(o.stillOk(), true); up = false; throw new Error('socket closed'); } });
+  await r.flush(Date.now() + 2 * 864e5);
+  assert.equal(r.status(J).text, 'The question about missing details may not have been sent. Check the group.');
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(data, 'sent.json'), 'utf8'))).length, 1);
 });
 test('a later batch with a newer reply: the earlier one keeps its reason', async () => {
   const { r } = engine({ group: { commonAsk: true }, common: (input, n) => ({ reply: true, message: 'R' + n, reason: 'why' + n, records: [] }) });

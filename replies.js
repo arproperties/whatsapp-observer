@@ -361,10 +361,12 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     for (const k of Object.keys(s)) if (now - s[k].at > SENT_KEEP_MS) delete s[k];
     const key = sentKey(jid, text), before = s[key];
     s[key] = { at: now, ai }; save(F.sent, s);
-    try { await send(jid, text, options); }
+    let held = false; // what the check right before sending said; asked only once, as a failed send often means "disconnected" too
+    const o = options?.stillOk ? { ...options, stillOk: () => !(held = !options.stillOk()) } : options;
+    try { await send(jid, text, o); }
     catch (e) {
       // held back after "typing…": nothing went out, so a person typing the same words is not taken for us
-      if (options?.stillOk && !options.stillOk()) { const t = readJSON(F.sent, {}); if (before) t[key] = before; else delete t[key]; save(F.sent, t); }
+      if (held) { const t = readJSON(F.sent, {}); if (before) t[key] = before; else delete t[key]; save(F.sent, t); }
       throw e;
     }
   };
@@ -394,7 +396,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   };
   // The queue lives in memory, so a restart (or losing ownership) leaves "Replying in…" on the page: close those once they
   // are older than the longest wait plus typing, with a margin. By time only, as other copies share journeys.json.
-  const STALE_MS = 180000 + 15000 + 60000;
+  const STALE_MS = 180000 + 60000 + 120000;
   function closeStale(now) {
     const held = new Set(waiting.flatMap((w) => w.ids)), note = 'Not sent: the app restarted while it waited';
     const stale = journeys().filter((j) => (j.outcome === 'pending' || j.outcome === 'pending-send') && !held.has(j.id)

@@ -450,9 +450,9 @@ test('a "Replying in…" journey nobody holds any more is closed once it is too 
   const { r, data } = slow(); const m = msg(); r.onMessage(J, m);
   await r.tick(later());
   const other = restarted(data);
-  await other.flush(Date.now() + 250000); // another copy may still be about to send it
+  await other.flush(Date.now() + 355000); // another copy may still be about to send it
   assert.equal(journey(other, m.id).outcome, 'pending');
-  await other.flush(Date.now() + 256000);
+  await other.flush(Date.now() + 361000);
   const j = journey(other, m.id);
   assert.deepEqual([j.outcome, j.note, j.steps.reply.s, j.steps.reply.note], ['error', STALE, 'fail', STALE]);
 });
