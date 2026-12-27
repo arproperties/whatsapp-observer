@@ -1620,14 +1620,31 @@ function jarvisTap() {
   clearTimeout(J.cap); J.cap = setTimeout(jarvisAsk, J_MAX_LISTEN_MS);
 }
 // say something out loud; the microphone is off meanwhile so Jarvis doesn't hear itself
+// Spoken a sentence at a time: Chrome's voice can stop after about 15 seconds and then never says it has finished.
+// A watchdog ends the turn if the voice goes quiet without saying so, so Jarvis can never hang on "speaking".
 function jarvisSpeak(text, then) {
   const r = J.rec; J.rec = null; try { r?.abort(); } catch {}
   setMode('speaking');
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = navigator.language || 'en-US';
-  u.onboundary = () => { J.voiceUntil = performance.now() + 260; };
-  u.onend = u.onerror = () => { if (!J.on || J.mode !== 'speaking') return; then(); };
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
+  const parts = String(text).match(/[^.!?]+[.!?]*\s*/g)?.map((x) => x.trim()).filter(Boolean) || [String(text)];
+  const turn = (J.turn = (J.turn || 0) + 1); // a newer turn makes this one stop
+  let done = false, quiet = 0;
+  const finish = () => { if (done || J.turn !== turn) return; done = true; clearInterval(J.watch); J.utts = []; if (J.on && J.mode === 'speaking') then(); };
+  J.utts = parts.map((t, i) => { // kept here: an utterance Chrome throws away never ends
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = navigator.language || 'en-US';
+    u.onboundary = () => { J.voiceUntil = performance.now() + 260; };
+    u.onend = () => { if (i === parts.length - 1) finish(); };
+    u.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') finish(); };
+    return u;
+  });
+  speechSynthesis.cancel();
+  J.utts.forEach((u) => speechSynthesis.speak(u));
+  clearInterval(J.watch);
+  J.watch = setInterval(() => { // nothing speaking or waiting for 1.5 s: the voice stopped by itself
+    if (J.turn !== turn) return clearInterval(J.watch);
+    quiet = speechSynthesis.speaking || speechSynthesis.pending ? 0 : quiet + 1;
+    if (quiet >= 3) finish();
+  }, 500);
 }
 function jarvisGreet() {
   clearTimeout(J.timer); clearTimeout(J.cap);
