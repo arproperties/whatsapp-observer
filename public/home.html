@@ -435,9 +435,6 @@
   .grid2 > label { font-size: 13px; color: #ddd6fe; font-weight: 600; }
   @media (max-width: 600px) { .grid2 { grid-template-columns: 1fr; } }
   .code { font: 12.5px/1.5 var(--mono); }
-  .fieldchips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .fieldchips button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--stroke-2); background: var(--glass); color: #c9c5e8; font: 12px var(--mono); }
-  .fieldchips button:hover { border-color: var(--p1); color: #fff; }
   .glinks { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 140px; overflow-y: auto; padding: 6px 2px; }
   .dl { border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); padding: 10px 13px; }
   .dl summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; list-style: none; cursor: pointer; color: var(--txt); font-size: 13.5px; }
@@ -642,8 +639,7 @@
       <section class="panel">
         <label class="h" for="dsample">Sample JSON <span class="muted">· one example of what the endpoint accepts</span></label>
         <textarea class="code" id="dsample" rows="10" spellcheck="false" placeholder='{ "date": "2026-12-23", "party": "ADNOC", "amount": 125.5, "narration": "Fuel top-up" }'></textarea>
-        <span class="muted">The AI fills exactly this structure for every transaction. The values are only examples. What the AI knows about each transaction:</span>
-        <div class="fieldchips" id="dfields"></div>
+        <span class="muted">The AI fills exactly this structure for every transaction. The values are only examples.</span>
         <label class="h" for="dinstr">Instructions for the AI</label>
         <textarea id="dinstr" rows="5" maxlength="4000" placeholder="For example: Only paid expenses. Type is PV. Write the expense account's code. If unsure, set not_confirmed to true and say why in confirm_note."></textarea>
       </section>
@@ -1754,7 +1750,6 @@ poll(); loadAgents().catch(() => {}).then(loadJourneys);
 // the page arrives: header, rail and panels rise in, and the small labels decode
 
 // ---------------- Send to: other apps that receive the transactions ----------------
-const TX_FIELDS = ['kind', 'status', 'amount', 'currency', 'date', 'party', 'purpose', 'company', 'account', 'project', 'invoice_no', 'invoice', 'proof', 'note'];
 const DSTATUS = { sent: 'Sent', failed: 'Failed', retry: 'Will retry', queued: 'Waiting', sending: 'Sending', skipped: 'Not for this app' };
 let dest = { list: [], log: [], groups: [], test: false }, dcur = null;
 async function loadDest() {
@@ -1830,7 +1825,6 @@ function editDest(d) {
   $('don').checked = !!d?.on; $('don').onchange();
   const on = new Set(d?.groups || []);
   $('dgroups').replaceChildren(...dest.groups.map((g) => { const c = el('input', { type: 'checkbox', value: g.jid, checked: on.has(g.jid) }); return el('label', { className: 'check' }, [c, ' ' + g.group]); }));
-  $('dfields').replaceChildren(...TX_FIELDS.map((f) => { const b = el('button', { type: 'button', textContent: f, title: 'Mention this in the instructions' }); b.onclick = () => { const t = $('dinstr'); t.value += (t.value && !t.value.endsWith(' ') ? ' ' : '') + f; t.focus(); }; return b; }));
   $('ddelete').hidden = !d; $('dresult').hidden = true; say('dstatus', '');
   showAuth(); showFiles();
   setTimeout(() => $('dname').focus(), 30);
