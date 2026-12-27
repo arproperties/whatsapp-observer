@@ -16,7 +16,7 @@ Live: https://wa.saifholdinggroup.com (Hostinger Node.js hosting, runs 24/7).
 | `destinations.js` | Send to apps: other apps (Ledgerly, saifsys, ...) that receive the transactions, set up on the page; the AI fills each app's own JSON structure, plain code sends it once, retries and logs it |
 | `lib.js` | File helpers: CSVs, attachments, group folders, sign-in limits |
 | `test/` | Tests: `npm test` (no WhatsApp needed) |
-| `public/home.html` | The viewer: every group's agent in a rail on the left; when a message arrives its agent flies to the centre and the message's journey runs through a left-to-right pipeline (received → saved → small-talk filter → pause → quick check → writing → sent). Today's timeline, and why the AI answered or not. Groups open in a side panel with AI settings, typed replies, messages per day, search and CSV download. "Link WhatsApp" popup (QR, Reconnect, Unlink, Forget login) |
+| `public/home.html` | The viewer: the crew (every group's agent on a ring around the Jarvis hub, with today's messages and its status); click one to open its group. Groups open in a side panel with AI settings (including the pause), typed replies, messages per day, search and CSV download. "Send to apps" and "Link WhatsApp" popups (QR, Reconnect, Unlink, Forget login) |
 | `public/fx.js` | Shared look and effects: serif headings, film grain, glass, pill and magnetic buttons, blur-up reveals, scrambling labels, tilt with glare, glowing cursor, circle reveals. Off with "reduce motion" |
 | `public/fonts/` | Instrument Serif (SIL Open Font License), served from here because the page allows no outside fonts |
 | `public/login.html` | Sign-in page |
@@ -113,7 +113,7 @@ Send `X-Api-Token: <token>` (or `Authorization: Bearer <token>`).
 
 ## Send to apps
 
-Transactions read from a group can go to other apps automatically, with no approval step. Click the **Send to** node at the end of the pipeline (or **Send to apps**) and add a destination: any name, the endpoint (method and URL), a key (sent as `Authorization: Bearer` or an own header; never shown back on the page), the groups that feed it, one **sample JSON** of what the endpoint accepts, plain-language **instructions** for the AI (it writes names and codes, never the app's own ids: the app matches them) and how **files** go (none, with the data as a multipart form, or after the record to its own address with `{{id}}`).
+Transactions read from a group can go to other apps automatically, with no approval step. Click **Send to apps** and add a destination in three steps: any name, the endpoint (method and URL), a key (sent as `Authorization: Bearer` or an own header; never shown back on the page), the groups that feed it, one **sample JSON** of what the endpoint accepts, plain-language **instructions** for the AI (it writes names and codes, never the app's own ids: the app matches them) and how **files** go (none, with the data as a multipart form, or after the record to its own address with `{{id}}`).
 
 For each new or changed transaction the AI fills exactly the sample's structure, reading the transaction, its messages and its files (invoice, bank slip), or decides it does not belong in that app and says why. Then plain code sends it:
 
