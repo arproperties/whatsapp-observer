@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { writeAtomic } from './lib.js';
 import { createBooks, booksPrompt, booksContent, BOOKS } from './books.js';
+import { commonPrompt, commonContent, COMMON } from './common.js';
 import { createDestinations, fillPrompt, fillContent } from './destinations.js';
 
 // The Pause step, set per group on the page: wait for this many quiet seconds (so a burst of messages is read together),
@@ -115,6 +116,15 @@ ${about(input)}`,
         system: booksPrompt(input), messages: [{ role: 'user', content: booksContent(input) }],
       });
       return parsed(res).transactions;
+    },
+    // The common way (see common.js): one call decides the reply and the records, from the group's rules.
+    async common(input) {
+      const res = await api.beta.messages.create({
+        model, max_tokens: 16000, output_config: { effort: 'medium', format: COMMON },
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        system: commonPrompt(input), messages: [{ role: 'user', content: commonContent(input) }],
+      });
+      return parsed(res);
     },
     // Destinations (see destinations.js): fills one app's own structure from a transaction.
     async fill({ schema, ...input }) {

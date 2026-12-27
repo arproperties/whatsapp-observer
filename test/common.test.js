@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRecords, question } from '../common.js';
+import http from 'node:http';
+import { createRecords, question, COMMON, commonPrompt, commonContent } from '../common.js';
+import { claude } from '../replies.js';
 
 const J = '120@g.us', MIN = 60000, T0 = 1_800_000_000_000;
 const store = () => { const data = fs.mkdtempSync(path.join(os.tmpdir(), 'common-')); return { data, r: createRecords({ data }) }; };
@@ -138,4 +140,76 @@ test('question names the summary and what is missing', () => {
 test('several records are asked about in one numbered message, one line each', () => {
   assert.equal(question([{ summary: 'Fuel AED 50', missing: 'receipt.' }, { summary: 'Trip to\nAjman', missing: 'km photo' }]),
     'Check. Please send the missing details:\n1. Fuel AED 50: receipt\n2. Trip to Ajman: km photo');
+});
+test('phone mentions from the chat are never written into a question', () => {
+  assert.equal(question([{ summary: 'Fuel by @971501234567 today', missing: 'receipt from @971509999999.' }]), 'Check: Fuel by today\nPlease send: receipt from.');
+});
+test('an empty summary keeps the old one, and a new item without one is not saved', () => {
+  const { r } = store();
+  assert.deepEqual(r.record(J, [item({ summary: '  ' })], [msg('a')], T0), { added: 0, updated: 0, missing: 0, changed: [] });
+  assert.deepEqual(r.view(J), []);
+  r.record(J, [item()], [msg('a')], T0);
+  const { id } = r.view(J)[0];
+  assert.equal(r.record(J, [item({ id, summary: '', missing: '' })], [msg('b')], T0 + MIN).updated, 1);
+  assert.deepEqual([r.view(J)[0].summary, r.view(J)[0].missing], ['Fuel AED 50', '']);
+});
+
+// ---- the AI call ----
+const about = { agent: { name: 'Dev', persona: 'PERSONA' }, rules: 'Keep every fuel fill-up.', group: 'Drivers', destinations: ['Fleet app', 'Ledger'] };
+const chat = (id, body, more = {}) => ({ id, time: 't', name: 'Ravi', type: 'chat', body, ...more });
+
+test('the prompt carries the persona, the fenced rules, the group and the destinations', () => {
+  const p = commonPrompt(about);
+  assert.match(p, /<agent_name>Dev<\/agent_name>/);
+  assert.match(p, /<persona>\nPERSONA\n<\/persona>/);
+  assert.match(p, /<group_rules>\nKeep every fuel fill-up\.\n<\/group_rules>/);
+  assert.match(p, /<group_name>Drivers<\/group_name>/);
+  assert.match(p, /<destinations>\nFleet app\nLedger\n<\/destinations>/);
+  assert.match(p, /they win/);
+  assert.match(p, /summary[^\n]*never empty/);
+});
+test('the prompt says None where there are no rules, persona or destinations', () => {
+  const p = commonPrompt({ agent: { name: 'Dev', persona: '' }, rules: '', group: 'G', destinations: [] });
+  assert.match(p, /<group_rules>\nNone\.\n<\/group_rules>/);
+  assert.match(p, /<destinations>\nNone\.\n<\/destinations>/);
+  assert.match(p, /<persona>\nNone given/);
+});
+test('the content labels new messages and lists the known records with asked', () => {
+  const known = [{ id: 'k1', summary: 'Fuel AED 50', details: {}, missing: 'receipt', asked: true }, { id: 'k2', removed: true, summary: 'Old' }];
+  const context = [chat('x_Q1', 'who filled up?', { fromMe: true, ai: true }), chat('x_Q2', 'checking', { fromMe: true, name: 'Boss' })];
+  const fresh = [chat('x_A', 'me', { quoted: 'Q1' }), chat('x_B', '', { type: 'image', media: 'media/b.jpg' }), chat('x_C', '', { type: 'document', media: 'media/c.zip' })];
+  const out = commonContent({ known, context, fresh, files: [{ id: 'x_B', block: { type: 'image', source: 'S' } }] });
+  assert.equal(out[0].text.split('\n\n')[0], `<known_records>\n${known.map((k) => JSON.stringify(k)).join('\n')}\n</known_records>`);
+  assert.match(out[0].text, /You \(AI\): who filled up\?/);
+  assert.match(out[0].text, /Boss \(a person, on our own number\): checking/);
+  assert.deepEqual(out.slice(1, 3), [{ type: 'text', text: 'File of m2:' }, { type: 'image', source: 'S' }]);
+  assert.match(out.at(-1).text, /m1 \[t\] Ravi: me \(answers: "who filled up\?"\)\nm2 \[t\] Ravi: \(image\) \nm3 /);
+  assert.match(out.at(-1).text, /The files of m3 could not be opened/);
+  assert.match(commonContent({ known: [], context: [], fresh: [chat('a', 'hi')], files: [] })[0].text, /<known_records>\nNone\./);
+});
+test('the answer has a reply decision and a list of records', () => {
+  const { schema } = COMMON, rec = schema.properties.records.items;
+  assert.deepEqual(schema.required, ['reply', 'message', 'reason', 'records']);
+  assert.deepEqual(rec.required, ['id', 'summary', 'details', 'missing', 'duplicate_of', 'messages']);
+  assert.deepEqual(rec.properties.details.items.required, ['name', 'value']);
+  for (const o of [schema, rec, rec.properties.details.items]) assert.equal(o.additionalProperties, false);
+});
+test('claude().common sends the rules, chat and schema and returns the parsed answer', async () => {
+  let seen, beta, stop = 'end_turn';
+  const answer = { reply: false, message: '', reason: 'r', records: [item()] };
+  const srv = http.createServer(async (q, s) => { let b = ''; for await (const c of q) b += c; seen = JSON.parse(b); beta = q.headers['anthropic-beta'];
+    s.setHeader('content-type', 'application/json');
+    s.end(JSON.stringify({ id: 'x', type: 'message', role: 'assistant', model: seen.model, stop_reason: stop, usage: {}, content: [{ type: 'text', text: JSON.stringify(answer) }] })); });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const c = claude({ key: 'test', model: 'claude-opus-5-6' }), input = { ...about, known: [], context: [], fresh: [chat('a', 'BODY')], files: [] };
+    assert.deepEqual(await c.common(input), answer);
+    assert.equal(seen.system, commonPrompt(about));
+    assert.deepEqual(seen.messages, [{ role: 'user', content: commonContent(input) }]);
+    assert.deepEqual([seen.max_tokens, seen.output_config.effort, seen.fallbacks], [16000, 'medium', 'default']);
+    assert.deepEqual(seen.output_config.format, COMMON);
+    assert.match(beta, /server-side-fallback/);
+    stop = 'max_tokens'; await assert.rejects(c.common(input), /no usable answer/);
+  } finally { srv.close(); delete process.env.ANTHROPIC_BASE_URL; }
 });
