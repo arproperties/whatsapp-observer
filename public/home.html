@@ -1333,7 +1333,7 @@ async function loadDest() {
   $('opentest').hidden = !dest.test;
   drawDest();
 }
-function openDest() { closePause(); openSheet('destsheet'); showDestList(); loadDest().catch(() => say('destmsg', 'Could not load', true)); }
+function openDest() { openSheet('destsheet'); showDestList(); loadDest().catch(() => say('destmsg', 'Could not load', true)); }
 $('opendest').onclick = openDest;
 function showDestList() { $('destlistbox').style.display = 'flex'; $('destform').style.display = 'none'; dcur = null; }
 function drawDest() {
