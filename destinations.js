@@ -45,7 +45,7 @@ export const fillSchema = (sample) => ({ type: 'json_schema', schema: {
   properties: { send: { type: 'boolean' }, reason: { type: 'string' }, payload: schemaOf(sample) },
 } });
 
-export const fillPrompt = ({ name, instructions }) => `You fill in a record for the app "${name}" from a money transaction that was read from a WhatsApp group.
+export const fillPrompt = ({ name, instructions }) => `You fill in a record for the app "${name}" from an item (such as a money transaction) that was read from a WhatsApp group.
 
 Return payload in exactly the given structure. The sample in <sample> shows the structure and the kind of value each field takes; its values are only examples, never copy them. Fill each field from the transaction and its messages. Keep text short: apps limit how long a field may be. Use null for anything they don't show: never guess an amount, date, name, code or id. Never invent an id: fill an id field only when the instructions or the messages give it plainly; otherwise null.
 
@@ -357,7 +357,7 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
     const [at, ...k] = String(before).split(':'), key = k.join(':');
     const from = before ? rows.findIndex((x) => newer(x, { at: Number(at), key }) > 0) : 0;
     const page = from < 0 ? [] : rows.slice(from, from + limit);
-    return { items: page.map(({ tx, ...x }) => ({ ...x, amount: tx?.amount, currency: tx?.currency, party: tx?.party, purpose: tx?.purpose, date: tx?.date })),
+    return { items: page.map(({ tx, ...x }) => ({ ...x, amount: tx?.amount, currency: tx?.currency, party: tx?.party, purpose: tx?.purpose, date: tx?.date, summary: tx?.summary })),
       next: from >= 0 && from + limit < rows.length ? cursor(page[page.length - 1]) : null };
   };
   return { list, linked, save: saveDest, remove, queue, tick, recover, again, preview, check, log: log_ };

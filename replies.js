@@ -450,7 +450,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   const lastHour = (jid, now = Date.now()) => (sentAt.get(jid) || []).filter((t) => now - t < 3600000);
   async function answer(jid, ids) {
     const started = Date.now(), cfg = settings(jid), agent = agents().find((a) => a.id === cfg.agentId);
-    track({ ids }, (j) => { j.steps.wait = step('done', cfg.headStart ? 'Nobody answered in time' : 'The chat went quiet'); j.agent = agent?.name || j.agent; j.rules = (cfg.rules || '').slice(0, 160); });
+    track({ ids }, (j) => { j.steps.wait = step('done', cfg.headStart && !longWait(jid, cfg) ? 'Nobody answered in time' : 'The chat went quiet'); j.agent = agent?.name || j.agent; j.rules = (cfg.rules || '').slice(0, 160); });
     if (!cfg.on || !agent) return finish(ids, 'logged', 'relevant', 'skip', 'AI replies were turned off');
     if (cfg.common) return runCommon(jid, ids, cfg);
     if (cfg.books) return readBooks(jid, ids, cfg);
@@ -546,7 +546,10 @@ export function createReplies({ data, send, context, history = () => ({ group: '
         if (answer) finish(answer.ids, answer.outcome, null, '', answer.note); // a later batch has the newer reply
         answer = { ids: partIds, text, reason, note, outcome, kept: n > 0 };
       }
-    } finally { // also after a problem in a later batch: what was already written still goes out
+    } catch (e) { // the reply from an earlier batch still goes out: its messages are not the ones that failed
+      if (answer) finish(answer.ids, 'pending-send', null, '', answer.note);
+      throw e;
+    } finally {
       if (answer) sendAnswer(jid, answer, started);
     }
   }
@@ -566,7 +569,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   }
   // Common groups: ask once for what the records are missing. The question counts as one of the hour's messages.
   function askCommon(jid, now) {
-    if (now - records.lastAsked(jid) < ASK_EVERY_MS) return;
+    if (replyWaiting(jid) || now - records.lastAsked(jid) < ASK_EVERY_MS) return; // no question right behind a reply
     const due = records.due(jid, now), recent = lastHour(jid);
     if (!due.length || recent.length >= REPLIES_PER_HOUR) return; // cap reached: nothing is marked, so it is asked later
     records.markAsked(jid, due.map((t) => t.id), now); // marked first, so a restart can never ask twice

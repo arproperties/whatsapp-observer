@@ -11,6 +11,7 @@ Live: https://wa.saifholdinggroup.com (Hostinger Node.js hosting, runs 24/7).
 | `server.js` | Everything on the server: WhatsApp connection (Baileys 7, no browser), saving CSVs and media, web server, sign-in, API |
 | `replies.js` | AI agents, per-group reply settings, and sending replies typed on the page |
 | `books.js` | Transactions: what the AI is told, the list per group, what counts as missing, and the question to the group |
+| `common.js` | The common way: what the AI is told, the record list per group, and the question to the group |
 | `destinations.js` | Send to apps: other apps (Ledgerly, saifsys, ...) that receive the transactions, set up on the page; the AI fills each app's own JSON structure, plain code sends it once, retries and logs it |
 | `lib.js` | File helpers: CSVs, attachments, group folders, sign-in limits |
 | `test/` | Tests: `npm test` (no WhatsApp needed) |
@@ -59,6 +60,7 @@ Never commit real values.
 - `agents.json`, `group-ai.json`: agents, and each group's agent, rules, on/off and keep-learning switches
 - `journeys.json`: what happened to each recent group message (steps, outcome, the AI's reason), for the live page. Last 400, at most 3 days
 - `transactions.json`, `transactions-asked.json`: transactions found per group (newest 1000), and when the group was last asked for details
+- `records.json`, `records-asked.json`: the same for groups on the common way
 - `ai-queue/`, `ai-status.json`, `ai-usage.json`, `outbox/`: messages waiting for the AI, its last result per group, today's count, typed replies
 - `.groups.json`: WhatsApp group numbers and names
 - `pending-media/`: attachments that failed to download; tried again for about a day and a half
@@ -82,6 +84,10 @@ Small talk ("ok", "okay boss", "noted sir 👍", "good morning all", "thanks bro
 **Daily reminder** (off by default, per group): at the chosen time the main model reads the last 3 days of the chat and sends one short message about what is still open: unanswered questions, requests with no sign they were done, missing proof. Nothing open, nothing sent. It sees that pictures, videos and voice notes were sent, not what is in them. It works only while AI replies are on, retries every 10 minutes after a problem, and skips the day if it is more than an hour late.
 
 Recent messages, sender names and pictures of a group with AI on, and the last week of a group's chat when its rules are learned, are sent to Anthropic (the Claude API).
+
+**Common way** (per group, off by default): one AI step for any kind of group, with no fixed fields. The group's rules decide whether it replies, keeps a record (a summary, details, what is missing) or stays quiet. Records are in the group's **Records** tab, can be asked about in the group (**Ask in the group for missing details**), and go to linked apps like transactions do. It replaces the transactions check for that group.
+
+**Pacing**: what the app writes by itself (replies, questions, reminders) waits 1 to 3 minutes and shows "typing…" before it is sent. A reply is dropped if a person answers meanwhile. A restart loses messages still waiting, so none is sent late or twice. Messages typed on the page go out at once.
 
 ## Transactions
 
@@ -126,7 +132,7 @@ With `NO_WHATSAPP=1` the pipeline still runs: a **Test message** button sends a 
 
 ## Deploy to Hostinger
 
-1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `destinations.js`, `package.json`, `package-lock.json` and `public/`. Every `.js` file at the top must be in it: a missing one stops the app from starting.
+1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `common.js`, `destinations.js`, `package.json`, `package-lock.json` and `public/`. Every `.js` file at the top must be in it: a missing one stops the app from starting.
 2. Upload the zip to the site's `public_html`.
 3. Start a Node.js build: Node 22, app type **other**, entry file **server.js**, npm, no build script.
 4. Delete the zip.

@@ -278,7 +278,7 @@ test('common with a destination linked: the long wait, no head start, no pre-che
   await r.tick(AFTER_LONG());
   assert.deepEqual([calls.related, calls.common.length, calls.common[0].destinations], [0, 1, ['Fleet']]);
   assert.equal(r.destinations.log().items.length, 1);
-  assert.equal(r.destinations.log().items[0].status, 'queued');
+  assert.deepEqual([r.destinations.log().items[0].status, r.destinations.log().items[0].summary], ['queued', 'Fuel AED 50']);
   assert.equal(trip(r, m.id).outcome, 'recorded');
 });
 test('common waits: 100 messages are kept when records are wanted, in batches of 12 with one reply at most; else 20', async () => {
@@ -378,4 +378,24 @@ test('common: nothing is sent when AI is turned off while it reads; the record p
   assert.equal(sent.length, 0);
   assert.equal(r.markRecord(J, r.records(J)[0].id, 'remove'), true);
   assert.deepEqual(r.records(J), []);
+});
+
+test('a later batch fails while a reply waits: that reply keeps its journeys and still goes out', async () => {
+  const { r, sent } = engine({ group: { commonAsk: true, headStart: 180 }, pace: () => 90000,
+    common: (input, n) => { if (n > 1) throw new Error('boom'); return { reply: true, message: 'Noted', reason: '', records: [] }; } });
+  for (let i = 0; i < 20; i++) r.onMessage(J, say({ id: 'n' + i }));
+  await r.tick(AFTER_LONG());
+  assert.equal(trip(r, 'n19').outcome, 'error');
+  assert.equal(trip(r, 'n0').outcome, 'pending-send');
+  assert.match(trip(r, 'n0').steps.reply.note, /^Replying in about/);
+  assert.equal(trip(r, 'n0').steps.wait.note, 'The chat went quiet'); // long wait: no head start was given
+  await r.tick(Date.now() + 100000);
+  assert.deepEqual(sent, ['Noted']);
+  assert.equal(trip(r, 'n0').outcome, 'replied');
+});
+test('common ask: no question right behind a reply that is still waiting', async () => {
+  const { r, sent } = engine({ group: { commonAsk: true }, pace: () => 3 * 864e5 });
+  r.onMessage(J, say()); await r.tick(AFTER_LONG()); await r.tick(Date.now() + 11 * MIN);
+  assert.equal(sent.length, 0);
+  assert.equal(r.records(J)[0].askedAt, 0);
 });

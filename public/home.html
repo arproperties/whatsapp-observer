@@ -358,7 +358,7 @@
   .tabs { display: flex; gap: 4px; margin: 14px 22px 0; padding: 4px; border-radius: 999px; border: 1px solid var(--stroke); background: var(--glass); flex: none; }
   .tabs button { flex: 1; min-height: 38px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: #c9c5e8; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
   .tabs button:hover { color: #fff; } .tabs button[aria-selected="true"] { color: #fff; background: linear-gradient(135deg, #7c3aed, #db2777); }
-  .tabs button[hidden] { display: none; }
+  .tabs button[hidden], .check[hidden] { display: none; }
   .tr { border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); padding: 11px 14px; }
   .tr summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; cursor: pointer; list-style: none; }
   .tr summary::-webkit-details-marker { display: none; }
@@ -547,6 +547,7 @@
   <div class="tabs" role="tablist" aria-label="Group sections">
     <button type="button" role="tab" id="tab-agent" data-tab="agent" aria-controls="pane-agent">Agent</button>
     <button type="button" role="tab" id="tab-books" data-tab="books" aria-controls="pane-books" hidden>Transactions</button>
+    <button type="button" role="tab" id="tab-records" data-tab="records" aria-controls="pane-records" hidden>Records</button>
     <button type="button" role="tab" id="tab-reply" data-tab="reply" aria-controls="pane-reply">Reply Yourself</button>
     <button type="button" role="tab" id="tab-chat" data-tab="chat" aria-controls="pane-chat">Chat</button>
   </div>
@@ -565,7 +566,8 @@
         <input class="field" type="time" id="airemindat" required style="width:auto;min-height:36px;padding:4px 10px;color-scheme:dark">
         <span class="muted" id="remindhint"></span>
       </div>
-      <label class="check"><input type="checkbox" id="aibooks"> Check transactions (expenses and income) instead of replying</label>
+      <label class="check"><input type="checkbox" id="aicommon"> Common way: the rules decide (reply, keep a record, or stay quiet)</label>
+      <label class="check" id="bookscheck"><input type="checkbox" id="aibooks"> Check transactions (expenses and income) instead of replying</label>
       <span class="muted" id="aistatus" role="status"></span>
       <div id="rulesbox">
         <label class="h" for="airules">Rules for this group</label>
@@ -587,6 +589,14 @@
       </section>
       <div class="line"><span class="muted" id="bookscount" role="status" style="flex:1"></span><label class="check"><input type="checkbox" id="booksonly"> Only with missing details</label></div>
       <div class="msgs" id="bookslist"></div>
+    </div>
+    <div class="pane" id="pane-records" role="tabpanel" aria-labelledby="tab-records">
+      <section class="panel" aria-label="Record settings">
+        <label class="check"><input type="checkbox" id="commonask"> Ask in the group for missing details</label>
+        <span class="muted" id="askhint"></span>
+      </section>
+      <span class="muted" id="recordscount" role="status"></span>
+      <div class="msgs" id="recordslist"></div>
     </div>
     <div class="pane" id="pane-reply" role="tabpanel" aria-labelledby="tab-reply">
     <p class="empty" id="replyoff" style="display:none">You can't reply here: this group is not on the linked WhatsApp number.</p>
@@ -874,9 +884,10 @@ function fillDates(keep) {
 let tab = 'agent';
 const TABS = [...document.querySelectorAll('.tabs [data-tab]')];
 function showTab(name) {
-  if (name === 'books' && $('tab-books').hidden) name = 'agent';
+  if ((name === 'books' || name === 'records') && $('tab-' + name).hidden) name = 'agent';
   tab = name;
   if (name === 'books') loadBooks();
+  if (name === 'records') loadRecords();
   for (const b of TABS) { const on = b.dataset.tab === name; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('pane-' + b.dataset.tab).classList.toggle('on', on); }
 }
 TABS.forEach((b, i) => {
@@ -936,7 +947,7 @@ $('q').oninput = () => drawRows(null);
 // ---------------- journeys: one live card per agent at work, each with its own pipeline ----------------
 let journeys = [];
 const STEP = ['filter', 'wait', 'relevant', 'reply', 'deliver'];
-const OUT = { pending: 'Happening now', replied: 'Replied', noreply: 'AI chose not to reply', unrelated: 'Not for the agent', skipped: 'Skipped for free', recorded: 'Transaction saved',
+const OUT = { pending: 'Happening now', 'pending-send': 'Reply waiting', replied: 'Replied', noreply: 'AI chose not to reply', unrelated: 'Not for the agent', skipped: 'Skipped for free', recorded: 'Saved',
   logged: 'Saved only, AI off', person: 'Written by a person', 'stood-down': 'A person answered first', limit: 'Paused by a limit', error: 'Problem' };
 
 async function loadJourneys() {
@@ -955,9 +966,9 @@ const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codeP
 const initials = (s) => (String(s).match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
 const avatar = (name, cls = 'av') => { const a = el('div', { className: cls, textContent: initials(name), ariaHidden: 'true' }); a.style.setProperty('--h', hue(name)); return a; };
 const latestIn = () => { const m = new Map(); for (const j of journeys) m.set(j.group, j); return m; };
-const STAGE = (j) => !j || j.outcome !== 'pending' ? '' : j.steps.reply ? 'Writing a reply' : j.steps.relevant ? 'Quick check' : 'Waiting for a pause';
+const STAGE = (j) => !isLive(j) ? '' : j.steps.reply ? (j.steps.reply.note?.startsWith('Replying') ? j.steps.reply.note : 'Writing a reply') : j.steps.relevant ? 'Quick check' : 'Waiting for a pause';
 const endOf = (j) => Math.max(...STEP.map((k) => (j.steps[k] && j.steps[k].at) || 0), j.repliedAt || 0, j.at);
-const isLive = (j) => j && j.outcome === 'pending';
+const isLive = (j) => j && (j.outcome === 'pending' || j.outcome === 'pending-send');
 
 // Every agent, one row each, with its newest journey.
 function roster() {
@@ -1390,7 +1401,7 @@ const dur = (sec) => (!sec ? 'Off' : sec >= 60 ? `${sec / 60} min` : `${sec} s`)
 const pauseText = (group) => { const p = group && pauseCache.get(group); return !p ? 'Waits for a quiet moment' : p.books ? '45 s quiet · transactions' : `${p.quiet} s quiet${p.headStart ? ` · ${dur(p.headStart)} for a person` : ''}`; };
 async function readPause(group) {
   const c = await (await get('/api/group?group=' + enc(group))).json();
-  return { group, quiet: c.quiet ?? 8, headStart: c.headStart ?? 0, books: !!c.books };
+  return { group, quiet: c.quiet ?? 8, headStart: c.headStart ?? 0, books: !!c.books && !c.common };
 }
 function ensurePause(group) {
   if (!group || pauseCache.has(group) || pauseLoading.has(group)) return;
@@ -1432,7 +1443,7 @@ async function savePause(change) {
   if (!c) return;
   try {
     const saved = await post('/api/group', { group: c.group, ...change });
-    const now = { group: c.group, quiet: saved.quiet, headStart: saved.headStart, books: !!saved.books };
+    const now = { group: c.group, quiet: saved.quiet, headStart: saved.headStart, books: !!saved.books && !saved.common };
     pauseCache.set(c.group, now); paintGroup(c.group);
     if (popCfg !== c) return;
     popCfg = now; drawPause();
@@ -1490,14 +1501,18 @@ function why(j) {
   if (j.rules) chips.push(['Rules: ' + j.rules, 'sky']);
   if (j.hour) chips.push([`${j.hour} of ${j.perHour || 5} AI replies this hour`, '']);
   switch (j.outcome) {
+    case 'pending-send':
     case 'pending':
+      if (s.reply?.note?.startsWith('Replying')) return [s.reply.note, `${a} wrote a reply. It waits a little, then shows "typing…", like a person would.`, chips];
+      if (s.relevant?.note === 'Reading the chat') return ['Reading the chat', `${a} is reading the chat, following the group's rules.`, chips];
       if (s.reply) return ['Why the AI is answering', `The quick check found this is for ${a}. ${a} is reading the recent chat and writing a reply now. Its reason shows here when it's done.`, chips];
       if (s.relevant) return ['Checking', `A small, fast model (Claude Haiku) is checking whether this message is for ${a}. Most messages stop here, which keeps the cost down.`, chips];
       if (p && p.books) return ['Waiting for a pause', 'This group checks transactions, so the AI waits for 45 quiet seconds (4 minutes at most): an invoice, its bank slip and "paid" often arrive minutes apart, and are read together as one transaction.', chips];
       return ['Waiting for a pause', `The AI waits for ${p ? p.quiet : 8} quiet seconds, so several messages in a row are read together, and nobody gets interrupted mid-thought.`, chips];
     case 'replied': return ['Why the AI answered', j.reason || `${a} decided this needed an answer.`, chips];
     case 'noreply': return ['Why the AI stayed quiet', j.reason || `${a} read the chat and decided no reply was needed.`, chips];
-    case 'recorded': return ['Saved to the transactions list', (j.note || 'Saved') + '. Open the group and its Transactions tab to see it.', chips];
+    case 'recorded': return j.books ? ['Saved to the transactions list', (j.note || 'Saved') + '. Open the group and its Transactions tab to see it.', chips]
+      : ['Saved to the records list', (j.note || 'Saved') + '. Open the group and its Records tab to see it.', chips];
     case 'unrelated': if (j.books) return ['No transaction', 'The AI read this and found no payment, invoice or income in it. Nothing was added to the list.', chips];
       return ['Why the AI didn\'t answer', `The quick check found this isn't about ${a}'s work, so the main model was never asked. No extra cost.`, chips];
     case 'stood-down': return ['Why the AI stood down', (j.note || 'A person answered first.') + ' The AI never talks over a person.' + (j.reason ? ' Its own reasoning was: ' + j.reason : ''), chips];
@@ -1612,14 +1627,14 @@ $('agents').onclick = (e) => { if (e.target === $('agents')) closeDialog('agents
 const statusText = (s) => (s ? `${clock(s.at, false)} · ${s.text}` : '');
 async function loadAi() {
   const name = cur.group;
-  ai = null; $('tab-books').hidden = true; $('bookslist').textContent = ''; books = []; if (tab === 'books') showTab('agent');
+  ai = null; $('tab-books').hidden = $('tab-records').hidden = true; $('bookslist').textContent = $('recordslist').textContent = $('recordscount').textContent = ''; books = []; records = []; if (tab === 'books' || tab === 'records') showTab('agent');
   $('aipanel').style.display = $('replyform').style.display = $('replyoff').style.display = 'none';
   $('replytext').value = ''; say('replystatus', '');
   await loadAgents();
   const r = await get('/api/group?group=' + enc(name)), j = await r.json();
   if (!cur || cur.group !== name) return;
   $('aipanel').style.display = '';
-  $('aion').disabled = $('aiown').disabled = $('airemind').disabled = $('airemindat').disabled = $('aibooks').disabled = !r.ok;
+  $('aion').disabled = $('aiown').disabled = $('airemind').disabled = $('airemindat').disabled = $('aicommon').disabled = $('aibooks').disabled = !r.ok;
   $('rulesbox').style.display = r.ok ? '' : 'none';
   $('replyoff').style.display = r.ok ? 'none' : '';
   if (!r.ok) { $('aiagentname').textContent = '—'; $('aion').checked = false; $('aionlabel').textContent = 'AI replies off'; say('aistatus', j.error, true); return; }
@@ -1635,7 +1650,10 @@ function drawAi() {
   $('aiown').checked = ai.own; $('ailearn').checked = ai.learn; $('aion').checked = ai.on; $('airemind').checked = !!ai.remind;
   if (document.activeElement !== $('airemindat')) $('airemindat').value = ai.remindAt || '08:30';
   $('remindhint').textContent = ai.remind && !ai.on ? 'Works only while AI replies are on.' : 'One message about what is still open. Nothing open, nothing sent.';
-  $('aibooks').checked = !!ai.books; $('tab-books').hidden = !ai.books; if (!ai.books && tab === 'books') showTab('agent');
+  $('aicommon').checked = !!ai.common; $('aibooks').checked = !!ai.books; $('bookscheck').hidden = !!ai.common;
+  $('tab-books').hidden = !ai.books || !!ai.common; $('tab-records').hidden = !ai.common; if ((tab === 'books' || tab === 'records') && $('tab-' + tab).hidden) showTab('agent');
+  $('commonask').checked = !!ai.commonAsk;
+  $('askhint').textContent = !ai.on ? 'Paused: records are kept only while AI replies are on.' : ai.commonAsk ? 'One message after 10 quiet minutes, once per record.' : 'Off: missing details are only shown here.';
   $('booksask').checked = !!ai.booksAsk;
   $('bookshint').textContent = !ai.on ? 'Paused: transactions are read only while AI replies are on.' : ai.booksAsk ? 'One message after 10 quiet minutes, once per transaction.' : 'Off: the list is only shown here, nothing is written in the group.';
   $('aionlabel').textContent = ai.on ? 'AI replies on' : 'AI replies off';
@@ -1645,11 +1663,12 @@ async function loadStatus() {
   const name = cur.group, at = saves;
   if (!ai) return;
   if (tab === 'books') loadBooks();
+  if (tab === 'records') loadRecords();
   const r = await get('/api/group?group=' + enc(name)); if (!r.ok) return;
   const j = await r.json();
   if (ai && cur.group === name && j.status && j.status.at !== (ai.status || {}).at) { ai.status = j.status; say('aistatus', statusText(ai.status)); }
   // switched in another tab or by someone else: show it here too
-  if (ai && cur.group === name && at === saves && ['on', 'own', 'learn', 'remind', 'remindAt', 'books', 'booksAsk'].some((k) => j[k] !== ai[k])) { Object.assign(ai, { books: j.books, booksAsk: j.booksAsk, on: j.on, own: j.own, learn: j.learn, remind: j.remind, remindAt: j.remindAt }); drawAi(); }
+  if (ai && cur.group === name && at === saves && ['on', 'own', 'learn', 'remind', 'remindAt', 'books', 'booksAsk', 'common', 'commonAsk'].some((k) => j[k] !== ai[k])) { Object.assign(ai, { books: j.books, booksAsk: j.booksAsk, common: j.common, commonAsk: j.commonAsk, on: j.on, own: j.own, learn: j.learn, remind: j.remind, remindAt: j.remindAt }); drawAi(); }
   // rules updated by "keep learning": show them, unless the manager is editing the box
   if (ai && cur.group === name && j.learnedAt !== ai.learnedAt) {
     if ($('airules').value === ai.rules) $('airules').value = j.rules;
@@ -1664,6 +1683,7 @@ async function saveAi(change, done) {
     const j = await post('/api/group', { group: name, ...change }); // only what changed, so nothing older is written back
     if (cur.group !== name) return;
     if ($('airules').value === ai.rules) $('airules').value = j.rules;
+    pauseCache.delete(name);
     ai = { ...j, status: ai.status }; drawAi(); if (done) say('aistatus', done);
   } catch (e) { if (cur.group === name) { drawAi(); say('aistatus', e.message, true); } }
 }
@@ -1672,12 +1692,14 @@ $('airemind').onchange = () => saveAi({ remind: $('airemind').checked, remindAt:
 $('airemindat').onblur = () => { const v = $('airemindat').value; if (ai && v && v !== ai.remindAt) saveAi({ remindAt: v }); };
 $('aibooks').onchange = () => saveAi({ books: $('aibooks').checked });
 $('booksask').onchange = () => saveAi({ booksAsk: $('booksask').checked });
+$('aicommon').onchange = () => saveAi({ common: $('aicommon').checked });
+$('commonask').onchange = () => saveAi({ commonAsk: $('commonask').checked });
 
 // ---------------- transactions (books.js on the server) ----------------
 let books = [], booksKey = '';
 const KINDS = { expense: 'Expense', income: 'Income', transfer: 'Own transfer', refund: 'Refund' };
 async function loadBooks() {
-  const name = cur && cur.group; if (!name || !ai || !ai.books) return;
+  const name = cur && cur.group; if (!name || !ai || !ai.books || ai.common) return;
   const r = await get('/api/transactions?group=' + enc(name)); if (!r.ok || !cur || cur.group !== name) return;
   const j = await r.json(), key = name + JSON.stringify(j.list);
   if (key === booksKey && $('bookslist').childElementCount) return;
@@ -1690,6 +1712,11 @@ function drawBooks() {
   const show = books.filter((t) => !only || t.missing.length);
   $('bookslist').replaceChildren(...(show.length ? show.map((t) => trRow(t, open.has(t.id))) : [el('div', { className: 'empty', textContent: books.length ? 'Nothing is missing.' : 'No transactions yet. New payments in this group will show here.' })]));
 }
+// the messages an item came from, each with a link to its file
+const fromRows = (sources) => [el('dt', { textContent: 'From' }), el('dd', {}, sources.map((s) => {
+  const label = `${s.time.slice(5, 16)} ${s.text || 'Photo'}`;
+  return el('div', {}, [s.file ? el('a', { href: `/groups/${enc(cur.group)}/media/${enc(s.file.replace(/^media[\\/]/, ''))}`, target: '_blank', rel: 'noopener', textContent: label }) : label]);
+}))];
 function trRow(t, open) {
   const amount = t.amount ? `${t.currency || 'AED'} ${t.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'No amount';
   const state = t.missing.length ? ['need', `Missing: ${t.missing.join(', ')}${t.askedAt ? ' · not asked again' : ''}`] : t.status === 'requested' ? ['sub', 'Not paid yet'] : ['need good', 'Complete ✓'];
@@ -1700,15 +1727,42 @@ function trRow(t, open) {
   box.dataset.id = t.id;
   const dl = el('dl');
   for (const [k, v] of [['Company', t.company], ['Account', t.account], ['Project', t.project], ['Invoice no.', t.invoice_no], ['Tax invoice', { received: 'Received', missing: 'Missing', not_needed: 'Not needed' }[t.invoice]], ['Payment proof', t.proof ? 'Received' : 'Not seen'], ['Note', t.note]]) if (v) dl.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
-  dl.append(el('dt', { textContent: 'From' }), el('dd', {}, t.sources.map((s) => {
-    const label = `${s.time.slice(5, 16)} ${s.text || 'Photo'}`;
-    return el('div', {}, [s.file ? el('a', { href: `/groups/${enc(cur.group)}/media/${enc(s.file.replace(/^media[\\/]/, ''))}`, target: '_blank', rel: 'noopener', textContent: label }) : label]);
-  })));
+  dl.append(...fromRows(t.sources));
   const act = (label, action) => { const b = el('button', { type: 'button', className: 'btn small', textContent: label }); b.onclick = async () => { b.disabled = true; try { await post('/api/transactions', { group: cur.group, id: t.id, action }); await loadBooks(); } catch (e) { b.disabled = false; $('bookscount').textContent = e.message; } }; return b; };
   box.append(dl, el('div', { className: 'line' }, [t.state === 'ok' ? act('Check it again', 'undo') : t.missing.length ? act('Complete as it is', 'ok') : null, act('Not a transaction', 'remove')]));
   return box;
 }
 $('booksonly').onchange = drawBooks;
+
+// ---------------- records: the common way (common.js on the server) ----------------
+let records = [], recordsKey = '';
+async function loadRecords() {
+  const name = cur && cur.group; if (!name || !ai || !ai.common) return;
+  const r = await get('/api/records?group=' + enc(name)); if (!r.ok || !cur || cur.group !== name) return;
+  const j = await r.json(), key = name + JSON.stringify(j.list);
+  if (key === recordsKey && $('recordslist').childElementCount) return;
+  recordsKey = key; records = j.list; drawRecords();
+}
+function drawRecords() {
+  const open = new Set([...document.querySelectorAll('#recordslist .tr[open]')].map((x) => x.dataset.id));
+  const bad = records.filter((t) => t.missing && t.state !== 'ok').length;
+  $('recordscount').textContent = records.length ? `${records.length} record${records.length > 1 ? 's' : ''} · ${bad} with missing details` : '';
+  $('recordslist').replaceChildren(...(records.length ? records.map((t) => recordRow(t, open.has(t.id))) : [el('div', { className: 'empty', textContent: 'No records yet. What the rules say to keep shows here.' })]));
+}
+function recordRow(t, open) {
+  const need = t.missing && t.state !== 'ok';
+  const box = el('details', { className: 'tr', open }, [el('summary', {}, [
+    el('b', { textContent: t.summary }),
+    el('span', { className: need ? 'need' : 'need good', textContent: need ? `Missing: ${t.missing}${t.askedAt ? ' · not asked again' : ''}` : 'Complete ✓' }),
+    t.duplicateOf ? el('span', { className: 'need', textContent: 'May be a duplicate of another record' }) : null])]);
+  box.dataset.id = t.id;
+  const dl = el('dl');
+  for (const [k, v] of Object.entries(t.details)) if (v) dl.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
+  dl.append(...fromRows(t.sources));
+  const act = (label, action) => { const b = el('button', { type: 'button', className: 'btn small', textContent: label }); b.onclick = async () => { b.disabled = true; try { await post('/api/records', { group: cur.group, id: t.id, action }); await loadRecords(); } catch (e) { b.disabled = false; $('recordscount').textContent = e.message; } }; return b; };
+  box.append(dl, el('div', { className: 'line' }, [t.state === 'ok' ? act('Check it again', 'undo') : t.missing ? act('Complete as it is', 'ok') : null, act('Remove', 'remove')]));
+  return box;
+}
 $('aiown').onchange = () => saveAi({ own: $('aiown').checked });
 $('editagent').onclick = () => { if (!agents.some((x) => x.id === ai.agentId)) return; const id = ai.agentId; openDialog('agents'); loadAgents().then(() => editAgent(agents.find((x) => x.id === id) || null)); };
 $('saverules').onclick = async () => { await saveAi({ rules: $('airules').value }, 'Rules saved'); say('learnstatus', learnedText()); };
@@ -1789,7 +1843,7 @@ function logRow(x) {
     const label = check ? 'Check it' : x.status === 'skipped' && x.removed ? `Removed #${x.removed}` : DSTATUS[x.status] || x.status;
     const wait = x.status === 'queued' && x.next > Date.now() ? ` · goes out ${when(x.next)}` : '';
     sum.append(el('span', { className: 'tag ' + (check ? 'check' : x.status), textContent: label }),
-      el('b', { textContent: `${x.party || 'Transaction'}${x.purpose ? ' · ' + x.purpose : ''}` }),
+      el('b', { textContent: x.party || x.amount ? `${x.party || 'Transaction'}${x.purpose ? ' · ' + x.purpose : ''}` : x.summary || x.purpose || 'Transaction' }),
       el('span', { className: 'mono', textContent: x.amount ? `${x.amount} ${x.currency || ''}` : '' }),
       el('span', { className: 'muted', textContent: `→ ${x.dest}${x.remoteId !== undefined && x.remoteId !== '' ? ' #' + x.remoteId : ''} · ${when(x.at)}${wait}` }));
     if (check) sum.append(el('span', { className: 'muted bad', style: 'flex-basis:100%', textContent: x.error }));

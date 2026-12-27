@@ -614,7 +614,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // agents, group AI settings and typed replies: signed-in users only (not the app token)
-    const ai = /^\/api\/(agents|agents\/delete|group|learn|reply|journeys|transactions)$/.exec(url.pathname)?.[1];
+    const ai = /^\/api\/(agents|agents\/delete|group|learn|reply|journeys|transactions|records)$/.exec(url.pathname)?.[1];
     if (ai) {
       if (!loggedIn) return json(res, 401, { error: 'Sign in first' });
       try {
@@ -624,6 +624,7 @@ const server = http.createServer(async (req, res) => {
             return json(res, 200, { agents: replies.agentsView((jid) => groupFolder(jid, names[jid])), hasKey: !!liveSetting('CLAUDE_API_KEY') });
           }
           if (ai === 'transactions') return json(res, 200, { list: replies.transactions(jidFor(url.searchParams.get('group'))) });
+          if (ai === 'records') return json(res, 200, { list: replies.records(jidFor(url.searchParams.get('group'))) });
           if (ai === 'journeys') return json(res, 200, replies.journeys());
           if (ai === 'group') { const jid = jidFor(url.searchParams.get('group')); return json(res, 200, { ...replies.settings(jid), status: replies.status(jid) }); }
           const st = ai === 'reply' && replies.replyStatus(url.searchParams.get('id') || '');
@@ -636,6 +637,10 @@ const server = http.createServer(async (req, res) => {
         if (ai === 'group') return json(res, 200, replies.saveGroup(jidFor(b.group), b));
         if (ai === 'transactions') {
           if (!replies.markTransaction(jidFor(b.group), String(b.id || ''), b.action)) throw new UserError('This transaction is no longer on the list');
+          return json(res, 200, { ok: true });
+        }
+        if (ai === 'records') {
+          if (!replies.markRecord(jidFor(b.group), String(b.id || ''), b.action)) throw new UserError('This record is no longer on the list');
           return json(res, 200, { ok: true });
         }
         if (ai === 'learn') return json(res, 200, await replies.learn(jidFor(b.group)));
