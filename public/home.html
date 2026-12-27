@@ -208,6 +208,16 @@
   @keyframes spin-slow { to { rotate: 360deg; } }
   @keyframes twinkle { 50% { opacity: .12; } }
   @keyframes hubflash { 0% { stroke: #f472b6; stroke-width: 7; } 100% { stroke: rgba(167,139,250,.55); stroke-width: 1.5; } }
+  /* Jarvis: a ring of voice bars round the hub; blue listening, violet thinking, pink speaking */
+  .sky .jbars { fill: none; stroke: #a78bfa; stroke-width: 3.2; stroke-linecap: round; filter: url(#glow); pointer-events: none; }
+  .sky .jword { font: 600 13px var(--mono); letter-spacing: .28em; text-anchor: middle; dominant-baseline: central; opacity: 0; pointer-events: none; }
+  .sky .hub .hubl, .sky .hub .hubn, .sky .hub .hubs { transition: opacity .25s; }
+  .sky .hub.talk .hubl, .sky .hub.talk .hubn, .sky .hub.talk .hubs { opacity: 0; }
+  .sky .hub.talk .jword { opacity: 1; }
+  .sky .hub.ready { cursor: pointer; } .sky .hub:focus { outline: none; } .sky .hub:focus-visible .core { stroke: #f5f3ff; stroke-width: 3; }
+  .stagehead { position: relative; }
+  #jarvisnote { flex-basis: 100%; min-height: 1.2em; font-size: 13px; }
+  #wakepop { top: calc(100% + 10px); right: 4px; } #wakepop::before { display: none; }
   /* the moves between the crew and the stage */
   .spark { position: fixed; z-index: 60; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; pointer-events: none; background: hsl(var(--h, 280) 95% 74%); box-shadow: 0 0 12px hsl(var(--h, 280) 95% 62%); }
   .flyback { position: fixed; z-index: 55; pointer-events: none; border-radius: 20px; border: 1px solid rgba(167,139,250,.6); background: rgba(36,24,64,.85); box-shadow: 0 30px 60px -20px rgba(167,139,250,.6); }
@@ -477,7 +487,17 @@
     <div class="stagehead">
       <h2 id="docktitle">The <em>crew</em></h2>
       <span class="muted" id="docksub"></span>
+      <button class="btn" id="jarvisbtn" type="button" aria-pressed="false">Turn on Jarvis</button>
+      <button class="btn" id="wakebtn" type="button" aria-haspopup="dialog">Wake word</button>
       <input class="field" id="cardsearch" type="search" placeholder="Find an agent or group" aria-label="Find an agent or group">
+      <span class="muted" id="jarvisnote" role="status" aria-live="polite"></span>
+      <div class="pop glass" id="wakepop" hidden role="dialog" aria-labelledby="waketitle">
+        <div class="pophead"><b id="waketitle">Wake word</b><button class="x" id="wakeclose" type="button" aria-label="Close">×</button></div>
+        <p class="muted">Say this to wake Jarvis, then ask your question. Jarvis answers after 5 seconds of quiet. Saved on this device.</p>
+        <input class="field" id="wakeinput" type="text" maxlength="40" aria-label="Wake word" autocomplete="off">
+        <div style="display: flex; justify-content: flex-end"><button class="btn primary" id="wakesave" type="button">Save</button></div>
+        <span class="muted" id="wakestatus" role="status"></span>
+      </div>
     </div>
     <div class="crewrow" id="crewrow">
       <div class="sky" id="sky"></div>
@@ -1205,9 +1225,14 @@ function buildSky(rows, wide) {
   const hl = svgEl('text', { class: 'hubl', x: cx, y: cy - 38 }); hl.textContent = 'AGENTS ON';
   const hn = svgEl('text', { class: 'hubn', x: cx, y: cy + 4, filter: 'url(#glow)' });
   const hs = svgEl('text', { class: 'hubs', x: cx, y: cy + 50 });
-  hub.append(svgEl('circle', { class: 'core', cx, cy, r: 84 }), svgEl('circle', { class: 'core2', cx, cy, r: 74 }), hl, hn, hs);
+  const jb = svgEl('path', { class: 'jbars', d: '' }), jw = svgEl('text', { class: 'jword', x: cx, y: cy + 1 });
+  hub.append(jb, svgEl('circle', { class: 'core', cx, cy, r: 84 }), svgEl('circle', { class: 'core2', cx, cy, r: 74 }), hl, hn, hs, jw);
+  hub.setAttribute('tabindex', '0'); hub.setAttribute('role', 'button'); hub.setAttribute('aria-label', 'Talk to Jarvis');
+  hub.onclick = () => jarvisTap();
+  hub.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jarvisTap(); } };
   svg.append(hub);
-  sky.hub = { g: hub, n: hn, s: hs };
+  sky.hub = { g: hub, n: hn, s: hs, bars: jb, word: jw, cx, cy };
+  jarvisPaint();
   sky.geo = { cx, cy, R, r };
   // readouts in the corners
   const hudText = (cls) => el('div', { className: 'hudtxt h-' + cls });
@@ -1949,6 +1974,183 @@ setInterval(poll, 4000);
 // journeys move quickly while the AI works: look every 2 seconds, less often when the tab is hidden
 setInterval(() => { if (!document.hidden) loadJourneys(); }, 2000);
 setInterval(() => { if (document.hidden) loadJourneys(); }, 20000);
+
+// ---------------- Jarvis: say the wake word, ask, hear the answer (jarvis.js on the server) ----------------
+// The browser hears the words (Chrome or Edge) and reads the answer aloud; the server only writes the answer.
+// Turned on with the button (the browser asks for the microphone). The hub's ring of bars shows what Jarvis is doing.
+var J = { on: false, mode: 'idle', rec: null, sess: null, q: '', qBase: '', timer: 0, cap: 0, restartT: 0, raf: 0, last: 0, painted: 0, lv: 0, t: 0, ph: 0, voiceUntil: 0, mic: null, ctx: null, an: null, buf: null };
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const J_PAUSE_MS = 5000, J_MAX_LISTEN_MS = 30000;
+const J_COL = { idle: '#a78bfa', listening: '#7dd3fc', thinking: '#c084fc', speaking: '#f472b6' };
+const J_WORD = { idle: '', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING' };
+const jReduced = matchMedia('(prefers-reduced-motion: reduce)');
+const wakeWord = () => localStorage.getItem('jarvis.wake') || 'wake up jarvis';
+const wakeRe = () => new RegExp(wakeWord().toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^\\p{L}\\p{N}]*'), 'iu');
+const jNote = (text, bad) => say('jarvisnote', text, bad);
+const jIdleNote = () => jNote(`Say "${wakeWord()}", or tap the middle of the circle.`);
+
+function jarvisButton() {
+  const b = $('jarvisbtn');
+  if (!SR) { b.disabled = true; b.title = 'Use Chrome or Edge to talk to Jarvis'; return; }
+  b.textContent = J.on ? 'Jarvis on' : 'Turn on Jarvis';
+  b.setAttribute('aria-pressed', String(J.on));
+  b.classList.toggle('primary', J.on);
+}
+async function jarvisOn() {
+  if (J.on || !SR) return;
+  J.on = true; jarvisButton(); jNote('Asking for the microphone…');
+  try {
+    J.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    J.ctx = new AudioContext(); J.an = J.ctx.createAnalyser(); J.an.fftSize = 512;
+    J.ctx.createMediaStreamSource(J.mic).connect(J.an); J.buf = new Uint8Array(J.an.fftSize);
+  } catch {
+    jarvisOff(); return jNote('Jarvis needs the microphone. Allow it in the browser and try again.', true);
+  }
+  if (!J.on) return;
+  setMode('idle'); jIdleNote(); jarvisListen();
+  if (!J.raf) J.raf = requestAnimationFrame(jarvisFrame);
+}
+function jarvisOff() {
+  J.on = false; clearTimeout(J.timer); clearTimeout(J.cap); clearTimeout(J.restartT);
+  const r = J.rec; J.rec = null; try { r?.abort(); } catch {}
+  speechSynthesis.cancel();
+  J.mic?.getTracks().forEach((t) => t.stop()); J.ctx?.close().catch(() => {});
+  J.mic = J.ctx = J.an = null; J.mode = 'idle'; J.lv = 0;
+  jarvisButton(); jNote(''); jarvisPaint();
+}
+// one recognition session; Chrome ends it now and then, so it starts again while Jarvis waits or listens
+function jarvisListen() {
+  if (!J.on || J.rec || J.mode === 'thinking' || J.mode === 'speaking') return;
+  const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = navigator.language || 'en-US';
+  r.onresult = (e) => { if (J.rec !== r) return; let all = ''; for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + ' '; jarvisHeard(all, r); };
+  r.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { jarvisOff(); jNote('Jarvis needs the microphone. Allow it in the browser and try again.', true); } };
+  r.onend = () => {
+    if (J.rec !== r) return;
+    J.rec = null; if (J.mode === 'listening') { J.qBase = J.q; J.sess = null; } // what was said so far is kept
+    clearTimeout(J.restartT); J.restartT = setTimeout(jarvisListen, 250);
+  };
+  J.rec = r;
+  try { r.start(); } catch { J.rec = null; }
+}
+// fresh session: what was said before is forgotten
+function jarvisRestart() { const r = J.rec; J.rec = null; try { r?.abort(); } catch {} clearTimeout(J.restartT); J.restartT = setTimeout(jarvisListen, 250); }
+function jarvisHeard(all, r) {
+  if (J.mode === 'idle') {
+    const m = wakeRe().exec(all);
+    if (!m) return;
+    J.sess = r; J.qBase = ''; J.q = all.slice(m.index + m[0].length).replace(/\s+/g, ' ').trim();
+    setMode('listening');
+    clearTimeout(J.cap); J.cap = setTimeout(jarvisAsk, J_MAX_LISTEN_MS);
+  } else if (J.mode === 'listening') {
+    let cur = all;
+    if (J.sess === r) { const m = wakeRe().exec(all); if (m) cur = all.slice(m.index + m[0].length); }
+    J.q = `${J.qBase} ${cur}`.replace(/\s+/g, ' ').trim();
+  } else return;
+  jNote(J.q ? `"${J.q}"` : 'Listening…');
+  clearTimeout(J.timer); J.timer = setTimeout(jarvisAsk, J_PAUSE_MS);
+}
+// a tap on the middle: turn Jarvis on, listen without the wake word, or stop it speaking
+function jarvisTap() {
+  if (!SR) return jNote('Use Chrome or Edge to talk to Jarvis.', true);
+  if (!J.on) { jarvisOn().then(() => { if (J.on) jarvisTap(); }); return; }
+  if (J.mode === 'speaking') { speechSynthesis.cancel(); return; }
+  if (J.mode !== 'idle') return;
+  J.sess = null; J.q = J.qBase = ''; setMode('listening'); jNote('Listening…');
+  jarvisRestart();
+  clearTimeout(J.timer); J.timer = setTimeout(jarvisAsk, J_PAUSE_MS + 3000);
+  clearTimeout(J.cap); J.cap = setTimeout(jarvisAsk, J_MAX_LISTEN_MS);
+}
+async function jarvisAsk() {
+  clearTimeout(J.timer); clearTimeout(J.cap);
+  if (!J.on || J.mode !== 'listening') return;
+  const q = J.q.trim();
+  if (!q) { setMode('idle'); jIdleNote(); return jarvisRestart(); }
+  setMode('thinking'); jNote(`"${q}"`);
+  const r = J.rec; J.rec = null; try { r?.abort(); } catch {} // don't hear its own voice
+  let answer;
+  try { answer = (await post('/api/jarvis', { question: q })).answer; } catch (e) { answer = e.message; }
+  if (!J.on) return;
+  setMode('speaking');
+  const u = new SpeechSynthesisUtterance(answer);
+  u.lang = navigator.language || 'en-US';
+  u.onboundary = () => { J.voiceUntil = performance.now() + 260; };
+  u.onend = u.onerror = () => { if (!J.on || J.mode !== 'speaking') return; setMode('idle'); jIdleNote(); jarvisListen(); };
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function setMode(m) { J.mode = m; jarvisPaint(); }
+
+// ---- the ring of bars ----
+function jVoice(t) {
+  let g = Math.max(0, Math.sin(t * 7.3)) * (0.6 + 0.4 * Math.sin(t * 2.3 + 1));
+  g = g * 0.8 + Math.random() * 0.2;
+  return Math.min(1, g);
+}
+function jBars(cx, cy) {
+  const N = 72, TAU = Math.PI * 2, m = J.mode, lv = J.lv, t = J.t, still = jReduced.matches;
+  let d = '';
+  for (let i = 0; i < N; i++) {
+    const a = i / N * TAU - Math.PI / 2;
+    let h;
+    if (still) h = m === 'idle' ? 4 : m === 'thinking' ? 8 : 6 + 16 * (0.5 + 0.5 * Math.sin(a * 3));
+    else if (m === 'speaking') h = 4 + lv * (12 + 28 * Math.abs(Math.sin(i * 1.7 + t * 6)) * (0.55 + 0.45 * Math.cos(a * 2 + t * 3)));
+    else if (m === 'listening') h = 4 + (6 + lv * 26) * (0.5 + 0.5 * Math.sin(a * 3 - t * 5));
+    else if (m === 'thinking') { const dd = ((a - J.ph * 2.2) % TAU + TAU * 1.5) % TAU - Math.PI; h = 3 + 24 * Math.exp(-dd * dd * 6); }
+    else h = 3 + 2 * (0.5 + 0.5 * Math.sin(a * 6 + t * 1.5));
+    const c = Math.cos(a), s = Math.sin(a), r1 = 98, r2 = 98 + h;
+    d += `M${(cx + r1 * c).toFixed(1)} ${(cy + r1 * s).toFixed(1)}L${(cx + r2 * c).toFixed(1)} ${(cy + r2 * s).toFixed(1)}`;
+  }
+  return d;
+}
+function jarvisPaint() {
+  const h = sky.hub;
+  if (!J || !h?.bars) return; // J: the hub can be drawn before this part of the script has run
+  const talk = J.on && J.mode !== 'idle';
+  h.g.classList.toggle('talk', talk); h.g.classList.toggle('ready', !!SR);
+  if (!J.on) { h.bars.setAttribute('d', ''); return; }
+  const col = J_COL[J.mode];
+  h.bars.style.stroke = col; h.bars.style.opacity = J.mode === 'idle' ? '.55' : '1';
+  h.word.style.fill = col; h.word.textContent = J_WORD[J.mode];
+  h.bars.setAttribute('d', jBars(h.cx, h.cy));
+}
+function jarvisFrame(ts) {
+  J.raf = 0;
+  if (!J.on) return jarvisPaint();
+  const dt = Math.min(0.1, (ts - (J.last || ts)) / 1000); J.last = ts; J.t += dt;
+  J.ph += dt * ({ idle: 0.4, listening: 1.2, thinking: 3.2, speaking: 2 }[J.mode]);
+  let target = 0;
+  if (J.mode === 'listening' && J.an) {
+    J.an.getByteTimeDomainData(J.buf);
+    let sum = 0; for (const v of J.buf) { const x = (v - 128) / 128; sum += x * x; }
+    target = Math.min(1, Math.sqrt(sum / J.buf.length) * 6);
+  } else if (J.mode === 'speaking') target = jVoice(J.t) * (performance.now() < J.voiceUntil ? 1 : 0.7);
+  J.lv += (target - J.lv) * 0.3;
+  if (ts - J.painted > 33) { J.painted = ts; jarvisPaint(); } // about 30 frames a second is plenty
+  if (!jReduced.matches) J.raf = requestAnimationFrame(jarvisFrame);
+}
+jReduced.addEventListener('change', () => { if (J.on && !J.raf && !jReduced.matches) J.raf = requestAnimationFrame(jarvisFrame); jarvisPaint(); });
+
+// ---- the buttons and the wake word box ----
+$('jarvisbtn').onclick = () => (J.on ? jarvisOff() : jarvisOn());
+const closeWake = () => { $('wakepop').hidden = true; };
+$('wakebtn').onclick = () => {
+  const pop = $('wakepop');
+  if (!pop.hidden) return closeWake();
+  $('wakeinput').value = wakeWord(); say('wakestatus', ''); pop.hidden = false; $('wakeinput').focus(); $('wakeinput').select();
+};
+$('wakeclose').onclick = closeWake;
+$('wakesave').onclick = () => {
+  const w = $('wakeinput').value.replace(/\s+/g, ' ').trim();
+  if (!/[\p{L}\p{N}]{2}/u.test(w)) return say('wakestatus', 'Type at least one word.', true);
+  localStorage.setItem('jarvis.wake', w);
+  say('wakestatus', 'Saved.');
+  if (J.on && J.mode === 'idle') jIdleNote();
+  setTimeout(closeWake, 600);
+};
+$('wakeinput').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('wakesave').click(); } };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('wakepop').hidden) { closeWake(); $('wakebtn').focus(); } });
+document.addEventListener('pointerdown', (e) => { const p = $('wakepop'); if (!p.hidden && !p.contains(e.target) && e.target !== $('wakebtn')) closeWake(); });
+jarvisButton();
 </script>
 </body>
 </html>

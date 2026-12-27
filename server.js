@@ -20,6 +20,7 @@ import QRCode from 'qrcode';
 import { CSV_HEADER, safeName, csvLine, groupFolder, writeAtomic, writeMedia, findMessage, setMediaFile, tidyGroups, loginLimiter, parseCsv } from './lib.js';
 import { createReplies, claude, UserError } from './replies.js';
 import { DestError } from './destinations.js';
+import { buildContext, askJarvis, dailyCounter, JARVIS_MAX_QUESTION } from './jarvis.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.DATA_DIR || path.join(HERE, 'data');
@@ -317,6 +318,29 @@ const replies = createReplies({
   },
 });
 
+// ---------------- Jarvis: questions spoken on the dashboard (see jarvis.js) ----------------
+// Reads today's and yesterday's messages of every group, the agents and what is still open. Answers only.
+const jarvisOk = dailyCounter(Number(liveSetting('JARVIS_DAILY_LIMIT')) || 200, () => localDay(new Date()));
+function jarvisContext() {
+  const names = readJSON(NAMES_FILE) || {};
+  const jidOf = new Map(Object.entries(names).map(([jid, n]) => [groupFolder(jid, n), jid]));
+  const agents = new Map(replies.agentsView((jid) => groupFolder(jid, names[jid])).filter((a) => a.group).map((a) => [a.group, a]));
+  const days = [localDay(new Date(Date.now() - 864e5)), localDay(new Date())];
+  const groups = listGroups().map((g) => {
+    const rows = [];
+    for (const d of days) { const f = path.join(GROUPS, g, `${d}.csv`); if (fs.existsSync(f)) rows.push(...parseCsv(fs.readFileSync(f, 'utf8')).slice(1)); }
+    const messages = rows.map((r) => ({ time: r[0] || '', name: r[1], fromMe: r[3] === 'true', type: r[4], body: (r[5] || '').slice(0, 600) }))
+      .sort((a, b) => a.time.localeCompare(b.time));
+    const jid = jidOf.get(g), a = agents.get(g), open = [];
+    if (jid) {
+      for (const t of replies.transactions(jid)) if (t.missing?.length) open.push(`${t.kind} ${t.currency || ''} ${t.amount || ''} ${t.party || ''}: missing ${t.missing.join(', ')}`);
+      for (const r of replies.records(jid)) if (r.missing) open.push(`${r.summary}: missing ${r.missing}`);
+    }
+    return { name: g, agent: a ? { name: a.name, on: a.on } : null, messages, open: open.slice(0, 15) };
+  }).filter((g) => g.messages.length || g.agent || g.open.length);
+  return buildContext({ now: localStamp(new Date()), groups });
+}
+
 // ---------------- test mode: messages typed on the page instead of WhatsApp ----------------
 // Only with NO_WHATSAPP. A test message goes through exactly what a real one does: saved, then the pipeline.
 function testMessage(b) {
@@ -612,6 +636,20 @@ const server = http.createServer(async (req, res) => {
         if (e instanceof UserError || e instanceof DestError) return json(res, 400, { error: e.message });
         throw e;
       }
+    }
+
+    // Jarvis: a spoken question from the dashboard, answered from the data here. Signed-in users only; it never sends anything.
+    if (url.pathname === '/api/jarvis') {
+      if (!loggedIn) return json(res, 401, { error: 'Sign in first' });
+      if (req.method !== 'POST' || req.headers['x-wa-action'] !== '1') return json(res, 405, { error: 'Use POST' });
+      const b = await readJson(req);
+      const question = String(b.question || '').replace(/\s+/g, ' ').trim().slice(0, JARVIS_MAX_QUESTION);
+      if (!question) return json(res, 400, { error: 'Ask a question first' });
+      const key = liveSetting('CLAUDE_API_KEY');
+      if (!key) return json(res, 400, { error: 'No Claude key on this server yet' });
+      if (!jarvisOk()) return json(res, 429, { error: 'Jarvis has answered enough questions for today' });
+      try { return json(res, 200, { answer: await askJarvis({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6', question, context: jarvisContext() }) }); }
+      catch (e) { log('jarvis:', e.message); return json(res, 502, { error: 'Jarvis could not answer right now' }); }
     }
 
     // agents, group AI settings and typed replies: signed-in users only (not the app token)

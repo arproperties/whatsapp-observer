@@ -12,6 +12,7 @@ Live: https://wa.saifholdinggroup.com (Hostinger Node.js hosting, runs 24/7).
 | `replies.js` | AI agents, per-group reply settings, and sending replies typed on the page |
 | `books.js` | Transactions: what the AI is told, the list per group, what counts as missing, and the question to the group |
 | `common.js` | The common way: what the AI is told, the record list per group, and the question to the group |
+| `jarvis.js` | Jarvis on the dashboard: answers spoken questions from the groups' messages, agents and open items. Answers only, sends nothing |
 | `destinations.js` | Send to apps: other apps (Ledgerly, saifsys, ...) that receive the transactions, set up on the page; the AI fills each app's own JSON structure, plain code sends it once, retries and logs it |
 | `lib.js` | File helpers: CSVs, attachments, group folders, sign-in limits |
 | `test/` | Tests: `npm test` (no WhatsApp needed) |
@@ -132,7 +133,7 @@ With `NO_WHATSAPP=1` the pipeline still runs: a **Test message** button sends a 
 
 ## Deploy to Hostinger
 
-1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `common.js`, `destinations.js`, `package.json`, `package-lock.json` and `public/`. Every `.js` file at the top must be in it: a missing one stops the app from starting.
+1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `common.js`, `destinations.js`, `jarvis.js`, `package.json`, `package-lock.json` and `public/`. Every `.js` file at the top must be in it: a missing one stops the app from starting.
 2. Upload the zip to the site's `public_html`.
 3. Start a Node.js build: Node 22, app type **other**, entry file **server.js**, npm, no build script.
 4. Delete the zip.
