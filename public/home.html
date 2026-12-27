@@ -449,6 +449,17 @@
   .grid2 > label { font-size: 13px; color: #ddd6fe; font-weight: 600; }
   @media (max-width: 600px) { .grid2 { grid-template-columns: 1fr; } }
   .code { font: 12.5px/1.5 var(--mono); }
+  .dsteps { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+  .dsteps li { flex: 1 1 0; min-width: 0; }
+  .dsteps button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); color: var(--mute); font-weight: 600; font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .dsteps i { font-style: normal; flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: rgba(255,255,255,.08); color: var(--mute); }
+  .dsteps button.done { color: #ddd6fe; border-color: rgba(167,139,250,.35); }
+  .dsteps button.done i { background: rgba(167,139,250,.3); color: #fff; }
+  .dsteps button.now { color: #fff; border-color: transparent; background: linear-gradient(135deg, rgba(167,139,250,.35), rgba(244,114,182,.3)); }
+  .dsteps button.now i { background: linear-gradient(135deg, var(--p1), var(--p2)); color: #fff; }
+  .dstep { display: flex; flex-direction: column; gap: 14px; } .dstep[hidden] { display: none; }
+  .dnav { border-top: 1px solid var(--stroke); padding-top: 14px; }
+  @media (max-width: 600px) { .dsteps button { font-size: 12px; padding: 8px; gap: 6px; } }
   .glinks { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 140px; overflow-y: auto; padding: 6px 2px; }
   .dl { border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); padding: 10px 13px; }
   .dl summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; list-style: none; cursor: pointer; color: var(--txt); font-size: 13.5px; }
@@ -653,9 +664,15 @@
       <div class="dlist" id="destlog"></div>
       <div class="line"><button class="btn small" id="destmore" type="button" hidden>Show older</button></div>
     </div>
-    <form id="destform" style="display:none;flex-direction:column;gap:14px" autocomplete="off">
+    <form id="destform" style="display:none;flex-direction:column;gap:14px" autocomplete="off" novalidate>
       <div class="line"><button class="btn small" id="destback" type="button">← All destinations</button><span class="muted" id="destformtitle" style="flex:1"></span>
         <label class="switch"><input type="checkbox" id="don" role="switch"> <span id="donlabel">Off</span></label></div>
+      <ol class="dsteps" id="dsteps">
+        <li><button type="button" data-go="1"><i>1</i>Connect</button></li>
+        <li><button type="button" data-go="2"><i>2</i>What to send</button></li>
+        <li><button type="button" data-go="3"><i>3</i>Files</button></li>
+      </ol>
+      <div class="dstep" data-step="1">
       <section class="panel">
         <div class="grid2">
           <label for="dname">Name</label><input class="field" id="dname" maxlength="60" placeholder="Any app or service, e.g. Ledgerly expenses" required>
@@ -665,6 +682,8 @@
         </div>
         <span class="muted" id="dsecrethint"></span>
       </section>
+      </div>
+      <div class="dstep" data-step="2" hidden>
       <section class="panel">
         <label class="h">Which groups feed it</label>
         <div class="glinks" id="dgroups"></div>
@@ -676,6 +695,8 @@
         <label class="h" for="dinstr">Instructions for the AI</label>
         <textarea id="dinstr" rows="5" maxlength="4000" placeholder="For example: Only paid expenses. Type is PV. Write the expense account's code. If unsure, set not_confirmed to true and say why in confirm_note."></textarea>
       </section>
+      </div>
+      <div class="dstep" data-step="3" hidden>
       <section class="panel">
         <label class="h">Files (bank slips, invoices)</label>
         <label class="check"><input type="radio" name="dfiles" value="none"> Don't send files</label>
@@ -692,7 +713,10 @@
           </div>
         </details>
       </section>
-      <div class="line">
+      </div>
+      <div class="line dnav">
+        <button class="btn small" id="dprev" type="button">← Back</button>
+        <button class="btn primary" id="dnext" type="button">Next →</button>
         <button class="btn primary" id="dsave">Save</button>
         <button class="btn small" id="dcheck" type="button">Check connection</button>
         <button class="btn small" id="dpreview" type="button">✦ Preview with the latest transaction</button>
@@ -1919,9 +1943,36 @@ function editDest(d) {
   const on = new Set(d?.groups || []);
   $('dgroups').replaceChildren(...dest.groups.map((g) => { const c = el('input', { type: 'checkbox', value: g.jid, checked: on.has(g.jid) }); return el('label', { className: 'check' }, [c, ' ' + g.group]); }));
   $('ddelete').hidden = !d; $('dresult').hidden = true; say('dstatus', '');
-  showAuth(); showFiles();
+  showAuth(); showFiles(); destStep(1);
   setTimeout(() => $('dname').focus(), 30);
 }
+// The form is shown in three steps: 1 Connect, 2 What to send, 3 Files.
+let dstepNow = 1;
+const DSTEP_NEED = { 1: ['dname', 'durl'], 2: ['dsample'], 3: [] };
+function destStepOk(n) {
+  for (const id of DSTEP_NEED[n]) {
+    const f = $(id);
+    if (!f.value.trim()) { if (dstepNow !== n) destStep(n); f.setCustomValidity('Please fill this in.'); f.reportValidity(); f.focus(); f.oninput = () => f.setCustomValidity(''); return false; }
+  }
+  return true;
+}
+function destStep(n) {
+  dstepNow = n;
+  document.querySelectorAll('#destform .dstep').forEach((s) => { s.hidden = +s.dataset.step !== n; });
+  document.querySelectorAll('#dsteps button').forEach((b) => { const k = +b.dataset.go; b.className = k === n ? 'now' : k < n ? 'done' : ''; b.setAttribute('aria-current', k === n ? 'step' : 'false'); });
+  $('dprev').hidden = n === 1; $('dnext').hidden = n === 3;
+  $('dcheck').hidden = $('dpreview').hidden = n !== 3;
+  $('dsave').hidden = n !== 3 && !dcur;
+  $('ddelete').hidden = !dcur;
+  $('dresult').hidden = true;
+}
+document.querySelectorAll('#dsteps button').forEach((b) => b.onclick = () => {
+  const k = +b.dataset.go;
+  for (let i = 1; i < k; i++) if (!destStepOk(i)) return;
+  destStep(k);
+});
+$('dprev').onclick = () => destStep(Math.max(1, dstepNow - 1));
+$('dnext').onclick = () => { if (destStepOk(dstepNow)) destStep(dstepNow + 1); };
 $('destnew').onclick = () => editDest(null);
 $('destback').onclick = () => { showDestList(); loadDest(); };
 const destBody = () => ({
@@ -1931,9 +1982,10 @@ const destBody = () => ({
   files: filesMode(), filesUrl: $('dfilesurl').value, filesField: $('dfilesfield').value, idPath: $('didpath').value, updateUrl: $('dupdate').value,
   groups: [...$('dgroups').querySelectorAll('input:checked')].map((c) => c.value),
 });
-async function saveDest() { const d = await post('/api/destinations', destBody()); dcur = d; $('dsecret').value = ''; $('dsecrethint').textContent = d.auth.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : ''; $('ddelete').hidden = false; return d; }
+async function saveDest() { if (!destStepOk(1) || !destStepOk(2)) throw new Error('Fill in the marked box first.'); const d = await post('/api/destinations', destBody()); dcur = d; $('dsecret').value = ''; $('dsecrethint').textContent = d.auth.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : ''; $('ddelete').hidden = false; return d; }
 $('destform').onsubmit = async (e) => {
   e.preventDefault();
+  if (dstepNow < 3 && !dcur) { $('dnext').onclick(); return; }
   try { await saveDest(); say('dstatus', $('don').checked ? 'Saved. New transactions from the chosen groups go out by themselves.' : 'Saved. Turn it on to start sending.'); }
   catch (err) { say('dstatus', err.message, true); }
 };
