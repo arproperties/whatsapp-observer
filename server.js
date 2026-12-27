@@ -305,8 +305,13 @@ const replies = createReplies({
   active: () => WA_OFF || (isOwner && state.status === 'connected'),
   dailyLimit: () => Number(liveSetting('AI_DAILY_LIMIT')) || 300,
   ai: () => { const key = liveSetting('CLAUDE_API_KEY'); return key ? claude({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6' }) : null; },
-  send: async (jid, text) => {
+  send: async (jid, text, { typingMs } = {}) => {
     if (WA_OFF) return testSent(jid, text); // test mode: shown in the chat on the page only
+    if (typingMs) { // sent by the app itself: show "typing…" first, like a person
+      await sock.sendPresenceUpdate('composing', jid);
+      await new Promise((ok) => setTimeout(ok, typingMs));
+      await sock.sendPresenceUpdate('paused', jid);
+    }
     if (!(await sock.sendMessage(jid, { text }))?.key?.id) throw new Error('not sent');
   },
 });
@@ -697,7 +702,8 @@ loadSeen();
 server.listen(PORT, () => log(`web on port ${PORT}, data in ${DATA}`));
 if (!WA_OFF) {
   ownerTick(); setInterval(ownerTick, 5000);
-  setInterval(() => { if (isOwner && state.status === 'connected') replies.tick().catch((e) => log('replies:', e.message)); }, 1500);
+  // while not connected only flush() runs: a paced message that falls due then is dropped, not sent late after reconnecting
+  setInterval(() => { (isOwner && state.status === 'connected' ? replies.tick() : replies.flush()).catch((e) => log('replies:', e.message)); }, 1500);
 } else {
   // test mode: the pipeline runs on test messages from the page; replies are only shown there
   let busy = false;

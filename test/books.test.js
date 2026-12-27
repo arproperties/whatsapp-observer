@@ -11,7 +11,7 @@ const tx = (o = {}) => ({ id: '', kind: 'expense', status: 'done', amount: 100, 
 function setup({ found = [tx()], on = true, ask = true, sendFails } = {}) {
   const sent = [], calls = { books: 0, reply: 0, related: 0 }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-')), state = { found };
   const r = createReplies({
-    data, send: async (jid, text) => { if (sendFails) throw new Error('x'); sent.push(text); },
+    data, pace: () => 0, send: async (jid, text) => { if (sendFails) throw new Error('x'); sent.push(text); },
     files: () => [{ id: 'f', block: {} }],
     context: (jid, ids) => ({ group: 'Accounting', context: [], images: [], fresh: ids.map((id) => ({ id, time: '2026-12-22 11:02:10', name: 'A', type: 'document', body: 'AED 100 SAMPLE SUPPLIER.pdf', media: 'media/a.pdf' })) }),
     ai: () => ({ related: async () => { calls.related++; return true; }, reply: async () => { calls.reply++; return { reply: true, message: 'Hi', reason: '' }; },

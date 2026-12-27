@@ -7,11 +7,11 @@ import http from 'node:http';
 import { createReplies, claude, worthChecking, signed } from '../replies.js';
 
 const J = '120363000000000001@g.us';
-function setup({ related = true, reply = { reply: true, message: 'Hello', reason: 'asked' }, during, active = () => true, sendFails, limit = 300, learned = 'Answer questions about the site.', remind = { open: true, message: 'Still open: 1. MEP update', reason: 'x' }, chat = [{ time: 't', name: 'A', type: 'chat', body: 'site question' }] } = {}) {
-  const sent = [], calls = { related: 0, reply: 0, learn: 0 }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
+function setup({ related = true, reply = { reply: true, message: 'Hello', reason: 'asked' }, during, active = () => true, sendFails, typing, limit = 300, learned = 'Answer questions about the site.', remind = { open: true, message: 'Still open: 1. MEP update', reason: 'x' }, chat = [{ time: 't', name: 'A', type: 'chat', body: 'site question' }], pace = () => 0 } = {}) {
+  const sent = [], opts = [], calls = { related: 0, reply: 0, learn: 0 }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
   const r = createReplies({
-    data, active, dailyLimit: () => limit,
-    send: async (jid, text) => { if (sendFails) throw new Error('x'); sent.push([jid, text]); },
+    data, active, pace, dailyLimit: () => limit,
+    send: async (jid, text, o) => { if (sendFails) throw new Error('x'); await typing; sent.push([jid, text]); opts.push(o); },
     context: (jid, ids) => ({ group: 'Dev', context: [], fresh: ids.map((id) => ({ id, time: '', name: 'A', type: 'chat', body: 'q' })), images: [] }),
     history: () => ({ group: 'Dev', messages: chat }),
     ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; during?.(r); return reply; },
@@ -20,7 +20,7 @@ function setup({ related = true, reply = { reply: true, message: 'Hello', reason
   });
   const agent = r.saveAgent({ name: 'Dev', persona: 'Helps developers' });
   r.saveGroup(J, { agentId: agent.id, rules: '', on: true, own: false });
-  return { r, sent, calls, agent, data };
+  return { r, sent, opts, calls, agent, data };
 }
 const msg = (o = {}) => ({ id: 'm' + Math.random(), when: Date.now(), fromMe: false, type: 'chat', body: 'The site is down, can you help?', mediaFile: '', ...o });
 const later = () => Date.now() + 9000;
@@ -359,4 +359,86 @@ test('with AI off, neither messages nor "Keep learning" use the AI', async () =>
   r.onMessage(J, msg()); await r.tick(later());
   assert.deepEqual([calls.related, calls.reply, calls.learn], [0, 0, 0]); assert.equal(r.journeys().checks, 0);
   r.saveGroup(J, { on: true }); await r.tick(later()); assert.equal(calls.learn, 1);
+});
+
+// ---- paced sending: what the app writes by itself waits, then shows "typing…" ----
+const slow = (o = {}) => setup({ pace: () => 90000, ...o });
+const due = () => Date.now() + 100000;
+test('a reply waits its paced time, then goes out with typing', async () => {
+  const { r, sent, opts } = slow(); const m = msg(); r.onMessage(J, m);
+  await r.tick(later());
+  assert.equal(sent.length, 0);
+  let j = journey(r, m.id);
+  assert.deepEqual([j.outcome, j.steps.reply.s], ['pending', 'now']);
+  assert.match(j.steps.reply.note, /Replying in about 2 min/);
+  await r.tick(due()); await r.tick(due());
+  assert.deepEqual(sent, [[J, 'Hello']]);
+  assert.ok(opts[0].typingMs >= 3000 && opts[0].typingMs <= 15000);
+  j = journey(r, m.id);
+  assert.deepEqual([j.outcome, j.steps.reply.s, j.reply], ['replied', 'done', 'Hello']);
+});
+test('a person answering during the paced wait drops the reply', async () => {
+  const { r, sent } = slow(); const m = msg(); r.onMessage(J, m);
+  await r.tick(later());
+  r.onMessage(J, msg({ fromMe: true, body: 'I will check' }));
+  await r.tick(due());
+  assert.equal(sent.length, 0);
+  assert.equal(journey(r, m.id).outcome, 'stood-down');
+});
+test('turning AI off during the paced wait drops the reply', async () => {
+  const { r, sent } = slow(); const m = msg(); r.onMessage(J, m);
+  await r.tick(later());
+  r.saveGroup(J, { on: false });
+  await r.tick(due());
+  assert.equal(sent.length, 0);
+  assert.equal(journey(r, m.id).outcome, 'logged');
+});
+test('WhatsApp not connected at the paced time: dropped, never sent later', async () => {
+  let up = true;
+  const { r, sent } = slow({ active: () => up }); const m = msg(); r.onMessage(J, m);
+  await r.tick(later());
+  up = false; await r.flush(due()); // the server calls only this while disconnected
+  up = true; await r.tick(due());
+  assert.equal(sent.length, 0);
+  assert.equal(journey(r, m.id).outcome, 'error');
+});
+test('a person answering does not drop a waiting daily reminder', async () => {
+  const { r, sent } = setup({ pace: () => 3 * 864e5 }); r.saveGroup(J, { remind: true }); // longer than at() jumps ahead
+  await r.tick(at('08:30')); assert.equal(sent.length, 0);
+  r.onMessage(J, msg({ fromMe: true, body: 'I will check' }));
+  await r.flush(Date.now() + 4 * 864e5);
+  assert.equal(sent.length, 1);
+  assert.equal(r.status(J).text, 'Daily reminder sent');
+});
+test('typed replies from the page are never paced', async () => {
+  const { r, sent, opts } = slow(); r.queueReply(J, 'Hi all');
+  await r.tick();
+  assert.deepEqual(sent, [[J, 'Hi all']]);
+  assert.equal(opts[0]?.typingMs, undefined);
+});
+test('while a reply waits, newer messages are held, then answered after it went out', async () => {
+  const { r, sent, calls } = slow();
+  r.onMessage(J, msg()); await r.tick(later());
+  const m = msg(); r.onMessage(J, m);
+  await r.tick(later()); await r.tick(later());
+  assert.deepEqual([calls.related, calls.reply, sent.length], [1, 1, 0]);
+  assert.equal(journey(r, m.id).outcome, 'pending');
+  await r.tick(due()); assert.deepEqual([calls.reply, sent.length], [1, 1]);
+  await r.tick(later()); assert.deepEqual([calls.reply, sent.length], [2, 1]);
+  await r.tick(due()); assert.equal(sent.length, 2);
+});
+test('the hold lasts while the reply is still "typing…"', async () => {
+  let done; const { r, sent, calls } = slow({ typing: new Promise((ok) => (done = ok)) });
+  r.onMessage(J, msg()); await r.tick(later());
+  const sending = r.tick(due());
+  r.onMessage(J, msg()); await r.tick(later());
+  assert.deepEqual([calls.reply, sent.length], [1, 0]);
+  done(); await sending; await r.tick(later());
+  assert.deepEqual([calls.reply, sent.length], [2, 1]);
+});
+test('a waiting reminder does not hold back answers', async () => {
+  const { r, calls } = setup({ pace: () => 3 * 864e5 }); r.saveGroup(J, { remind: true });
+  await r.tick(at('08:30')); assert.equal(calls.remind, 1);
+  r.onMessage(J, msg()); await r.tick(later());
+  assert.equal(calls.reply, 1);
 });

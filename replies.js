@@ -23,6 +23,7 @@ const MAX_WAIT_MS = 45000;        // once the head start is over, never wait lon
 const TOO_OLD_MS = 10 * 60000;    // don't answer old messages delivered late
 const SEND_BEFORE_MS = 2 * 60000; // a typed reply that can't go out by then fails instead of arriving late
 const REPLIES_PER_HOUR = 5;       // per group: an observer answers now and then, and a loop with another bot stops fast
+const typingTime = (text) => Math.min(15000, Math.max(3000, 3000 + text.length * 40)); // how long "typing…" shows
 export const LIMITS = { name: 60, persona: 8000, rules: 4000, text: 4000 };
 
 const readJSON = (f, or) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return or; } };
@@ -177,9 +178,9 @@ function explain(e) {
 }
 
 // ---------------- agents, group settings, replies ----------------
-// send(jid, text) sends to WhatsApp. context(jid, ids) returns { group, context, fresh, images }.
-// ai() returns { related, reply }, or null when there is no Claude key.
-export function createReplies({ data, send, context, history = () => ({ group: '', messages: [] }), recentChat = history, files = () => [], mediaFile = () => '', tz = 'Asia/Dubai', ai, log = () => {}, dailyLimit = () => 300, active = () => true }) {
+// send(jid, text, { typingMs }) sends to WhatsApp, showing "typing…" first when typingMs is given. context(jid, ids) returns { group, context, fresh, images }.
+// ai() returns { related, reply }, or null when there is no Claude key. pace() is the wait before a message sent by itself.
+export function createReplies({ data, send, context, history = () => ({ group: '', messages: [] }), recentChat = history, files = () => [], mediaFile = () => '', tz = 'Asia/Dubai', ai, log = () => {}, dailyLimit = () => 300, active = () => true, pace = () => 60000 + Math.random() * 120000 }) {
   const F = { agents: path.join(data, 'agents.json'), groups: path.join(data, 'group-ai.json'), status: path.join(data, 'ai-status.json'), usage: path.join(data, 'ai-usage.json'), journeys: path.join(data, 'journeys.json'), sent: path.join(data, 'sent.json') };
   const QUEUE = path.join(data, 'ai-queue'), OUT = path.join(data, 'outbox');
   for (const d of [QUEUE, OUT]) fs.mkdirSync(d, { recursive: true });
@@ -322,8 +323,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     if (!active()) throw new UserError('WhatsApp is not connected');
     if (!isDue(settings(jid), t)) return;
     doneToday(); // marked first, so a restart can never send it twice
-    await deliver(jid, text, true);
-    setStatus(jid, 'Daily reminder sent');
+    paced(jid, text, { kind: 'remind', onSent: () => setStatus(jid, 'Daily reminder sent'), onDropped: (outcome, why) => setStatus(jid, `Daily reminder not sent: ${why}`) });
   }
   function reminders(now) {
     return Promise.all(Object.keys(readJSON(F.groups, {})).map(async (jid) => {
@@ -342,13 +342,48 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   const SENT_KEEP_MS = 3 * 864e5;
   const sentKey = (jid, text) => crypto.createHash('sha256').update(`${jid} ${String(text || '').trim()}`).digest('hex').slice(0, 32);
   const sentBy = (jid, text) => readJSON(F.sent, {})[sentKey(jid, text)]; // { at, ai } or undefined
-  const deliver = async (jid, text, ai = false) => {
+  const deliver = async (jid, text, ai = false, options) => {
     const s = readJSON(F.sent, {}), now = Date.now();
     for (const k of Object.keys(s)) if (now - s[k].at > SENT_KEEP_MS) delete s[k];
     s[sentKey(jid, text)] = { at: now, ai }; save(F.sent, s);
-    await send(jid, text);
+    await send(jid, text, options);
   };
-  const books = createBooks({ data, log, deliver: (jid, text) => deliver(jid, text, true) });
+
+  // ---- paced sending: what the app writes by itself waits a while, then shows "typing…" ----
+  // kind: 'reply', 'remind' or 'ask'. onDropped(outcome, why) is called when it is not sent after all.
+  // Kept in memory only: a restart loses the messages still waiting (so none is ever sent late, or twice).
+  let waiting = [];
+  function paced(jid, text, { ids = [], kind, onSent = () => {}, onDropped = () => {} }) {
+    const queuedAt = Date.now(), delay = pace();
+    waiting.push({ jid, text, kind, onSent, onDropped, queuedAt, due: queuedAt + delay, typingMs: typingTime(text) });
+    if (ids.length) track({ ids }, (j) => { j.steps.reply = step('now', `Replying in about ${Math.max(1, Math.ceil(delay / 60000))} min`); });
+  }
+  const replyWaiting = (jid) => waiting.some((w) => w.kind === 'reply' && w.jid === jid);
+  const dropReason = ({ jid, kind, queuedAt }) => {
+    const what = kind === 'reply' ? 'reply' : 'message';
+    if (!active()) return ['error', `WhatsApp disconnected before the ${what} was sent`];
+    if (!settings(jid).on) return ['logged', `Turned off before the ${what} was sent`];
+    // only a reply: a reminder or a question is still wanted after a person has said something
+    if (kind === 'reply' && humanAt.get(jid) >= queuedAt) return ['stood-down', 'A person answered first'];
+    return null;
+  };
+  // Sends (or drops) what is due, one at a time. Also safe to call while WhatsApp is not connected: it only drops then.
+  async function flush(now = Date.now()) {
+    const due = waiting.filter((w) => w.due <= now && !w.taken);
+    for (const w of due) w.taken = true; // marked first, so it can never be sent twice
+    for (const w of due) {
+      try {
+        const dropped = dropReason(w);
+        if (dropped) { w.onDropped(...dropped); continue; }
+        try { await deliver(w.jid, w.text, true, { typingMs: w.typingMs }); }
+        catch (e) { log('send failed', w.jid, e.message); w.onDropped('error', explain(e)); continue; }
+        w.onSent();
+      } catch (e) { log('paced send:', w.jid, e.message); }
+      finally { waiting = waiting.filter((x) => x !== w); } // only now: it holds back the group's next answer until here
+    }
+  }
+  const books = createBooks({ data, log, deliver: (jid, text) => paced(jid, text, { kind: 'ask',
+    onDropped: (outcome, why) => setStatus(jid, outcome === 'error' ? 'The question about missing details may not have been sent. Check the group.' : `Question about missing details not sent: ${why}`) }) });
   // other apps that receive the transactions (see destinations.js); their progress shows on the journeys as the "Send to" step
   const dests = createDestinations({ data, ai, log, files: mediaFile,
     journey: (ids, s, note) => ids.length && track({ ids }, (j) => { j.steps.deliver = step(s, note); }) });
@@ -414,15 +449,16 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       setStatus(jid, `No reply needed. ${reason}`.trim());
       return finish(ids, 'noreply', 'reply', 'skip', 'No reply needed', { reason });
     }
-    // things may have changed while the AI was thinking
-    const drop = (outcome, why) => { setStatus(jid, why); finish(ids, outcome, 'reply', 'skip', why, { reason, draft: text }); };
+    // things may have changed while the AI was thinking (and are checked again when the paced reply is due)
+    const drop = (outcome, why) => { setStatus(jid, why); finish(ids, outcome, 'reply', outcome === 'error' ? 'fail' : 'skip', why, { reason, draft: text }); };
     if (!active()) return drop('error', 'WhatsApp disconnected before the reply was sent');
     if (!settings(jid).on) return drop('logged', 'Turned off before the reply was sent');
     if ((humanAt.get(jid) || 0) > started) return drop('stood-down', 'A person answered first');
-    sentAt.set(jid, [...recent, Date.now()]);
-    await deliver(jid, text, true);
-    setStatus(jid, `Replied. ${reason}`.trim());
-    finish(ids, 'replied', 'reply', 'done', 'Sent to the group', { reason, reply: text, hour: recent.length + 1, perHour: REPLIES_PER_HOUR, repliedAt: Date.now() });
+    sentAt.set(jid, [...recent, Date.now()]); // counted now, so replies still waiting count towards the hour
+    paced(jid, text, { ids, kind: 'reply', onDropped: drop, onSent: () => {
+      setStatus(jid, `Replied. ${reason}`.trim());
+      finish(ids, 'replied', 'reply', 'done', 'Sent to the group', { reason, reply: text, hour: recent.length + 1, perHour: REPLIES_PER_HOUR, repliedAt: Date.now() });
+    } });
   }
 
   // This group checks transactions: the messages go to the list instead of getting a reply.
@@ -541,11 +577,13 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   async function tick(now = Date.now()) {
     if (!draining) { draining = true; try { await drain(); } catch (e) { log('outbox:', e.message); } finally { draining = false; } }
     await dests.tick(now).catch((e) => log('destinations:', e.message)); // other apps: no WhatsApp needed
-    if (!active()) return;
+    const sending = flush(now); // not awaited yet: "typing…" takes a few seconds, the other groups don't wait for it
+    if (!active()) return sending;
     const jobs = [];
     for (const f of fs.readdirSync(QUEUE).filter((n) => n.endsWith('.json'))) {
       const file = path.join(QUEUE, f), q = readJSON(file, null);
-      if (!q || busy.has(q.jid)) continue;
+      // one reply at a time: newer messages keep collecting until it is sent or dropped, so the AI then sees it in the chat
+      if (!q || busy.has(q.jid) || replyWaiting(q.jid)) continue;
       const cfg = settings(q.jid), head = cfg.books ? 0 : cfg.headStart * 1000;
       const quiet = cfg.books ? BOOKS_QUIET_MS : cfg.quiet * 1000, longest = cfg.books ? BOOKS_MAX_WAIT_MS : head + MAX_WAIT_MS;
       if (now - q.since < head) continue; // a person still has the first chance to answer
@@ -562,7 +600,9 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     }
     await Promise.all(jobs);
     await Promise.all([relearn(now), reminders(now), askForDetails(now)]);
+    await sending;
+    await flush(Math.max(now, Date.now())); // what was queued just now and is already due (no pace)
   }
   const usage = () => { const u = readJSON(F.usage, {}); return u.day === new Date().toISOString().slice(0, 10) ? u.checks : 0; };
-  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, transactions: books.view, markTransaction: books.mark, destinations: dests };
+  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, flush, transactions: books.view, markTransaction: books.mark, destinations: dests };
 }
