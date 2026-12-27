@@ -189,7 +189,8 @@ function explain(e) {
 }
 
 // ---------------- agents, group settings, replies ----------------
-// send(jid, text, { typingMs }) sends to WhatsApp, showing "typing…" first when typingMs is given. context(jid, ids) returns { group, context, fresh, images }.
+// send(jid, text, { typingMs, stillOk }) sends to WhatsApp, showing "typing…" first when typingMs is given; if stillOk()
+// is then false it must throw instead of sending. context(jid, ids) returns { group, context, fresh, images }.
 // ai() returns { related, reply }, or null when there is no Claude key. pace() is the wait before a message sent by itself.
 export function createReplies({ data, send, context, history = () => ({ group: '', messages: [] }), recentChat = history, files = () => [], mediaFile = () => '', tz = 'Asia/Dubai', ai, log = () => {}, dailyLimit = () => 300, active = () => true, pace = () => 60000 + Math.random() * 120000 }) {
   const F = { agents: path.join(data, 'agents.json'), groups: path.join(data, 'group-ai.json'), status: path.join(data, 'ai-status.json'), usage: path.join(data, 'ai-usage.json'), journeys: path.join(data, 'journeys.json'), sent: path.join(data, 'sent.json') };
@@ -358,19 +359,26 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   const deliver = async (jid, text, ai = false, options) => {
     const s = readJSON(F.sent, {}), now = Date.now();
     for (const k of Object.keys(s)) if (now - s[k].at > SENT_KEEP_MS) delete s[k];
-    s[sentKey(jid, text)] = { at: now, ai }; save(F.sent, s);
-    await send(jid, text, options);
+    const key = sentKey(jid, text), before = s[key];
+    s[key] = { at: now, ai }; save(F.sent, s);
+    try { await send(jid, text, options); }
+    catch (e) {
+      // held back after "typing…": nothing went out, so a person typing the same words is not taken for us
+      if (options?.stillOk && !options.stillOk()) { const t = readJSON(F.sent, {}); if (before) t[key] = before; else delete t[key]; save(F.sent, t); }
+      throw e;
+    }
   };
 
   const markOurs = (jid) => (m) => (m.fromMe && sentBy(jid, m.body)?.ai ? { ...m, ai: true } : m); // our earlier AI replies
 
   // ---- paced sending: what the app writes by itself waits a while, then shows "typing…" ----
-  // kind: 'reply', 'remind' or 'ask'. onDropped(outcome, why) is called when it is not sent after all.
+  // kind: 'reply', 'remind' or 'ask'. onDropped(outcome, why, failed) is called when it is not sent after all
+  // (failed: WhatsApp was tried and did not confirm it, so it may have gone out).
   // Kept in memory only: a restart loses the messages still waiting (so none is ever sent late, or twice).
   let waiting = [];
   function paced(jid, text, { ids = [], kind, onSent = () => {}, onDropped = () => {} }) {
     const queuedAt = Date.now(), delay = pace();
-    waiting.push({ jid, text, kind, onSent, onDropped, queuedAt, due: queuedAt + delay, typingMs: typingTime(text) });
+    waiting.push({ jid, text, ids, kind, onSent, onDropped, queuedAt, due: queuedAt + delay, typingMs: typingTime(text) });
     if (ids.length) track({ ids }, (j) => { j.steps.reply = step('now', `Replying in about ${Math.max(1, Math.ceil(delay / 60000))} min`); });
   }
   const replyWaiting = (jid) => waiting.some((w) => w.kind === 'reply' && w.jid === jid);
@@ -378,26 +386,45 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     const what = kind === 'reply' ? 'reply' : 'message';
     if (!active()) return ['error', `WhatsApp disconnected before the ${what} was sent`];
     if (!settings(jid).on) return ['logged', `Turned off before the ${what} was sent`];
+    // a question: messages that came in since may hold the answer (still waiting to be read, or being read now)
+    if (kind === 'ask' && (busy.has(jid) || fs.existsSync(queueFile(jid)))) return ['skipped', 'new messages came in'];
     // only a reply: a reminder or a question is still wanted after a person has said something
     if (kind === 'reply' && humanAt.get(jid) >= queuedAt) return ['stood-down', 'A person answered first'];
     return null;
   };
+  // The queue lives in memory, so a restart (or losing ownership) leaves "Replying in…" on the page: close those once they
+  // are older than the longest wait plus typing, with a margin. By time only, as other copies share journeys.json.
+  const STALE_MS = 180000 + 15000 + 60000;
+  function closeStale(now) {
+    const held = new Set(waiting.flatMap((w) => w.ids)), note = 'Not sent: the app restarted while it waited';
+    const stale = journeys().filter((j) => (j.outcome === 'pending' || j.outcome === 'pending-send') && !held.has(j.id)
+      && j.steps.reply?.s === 'now' && j.steps.reply.note?.startsWith('Replying') && now - j.steps.reply.at > STALE_MS).map((j) => j.id);
+    if (stale.length) finish(stale, 'error', 'reply', 'fail', note);
+  }
   // Sends (or drops) what is due, one at a time. Also safe to call while WhatsApp is not connected: it only drops then.
   async function flush(now = Date.now()) {
+    try { closeStale(now); } catch (e) { log('journeys:', e.message); }
     const due = waiting.filter((w) => w.due <= now && !w.taken);
     for (const w of due) w.taken = true; // marked first, so it can never be sent twice
     for (const w of due) {
       try {
         const dropped = dropReason(w);
         if (dropped) { w.onDropped(...dropped); continue; }
-        try { await deliver(w.jid, w.text, true, { typingMs: w.typingMs }); }
-        catch (e) { log('send failed', w.jid, e.message); w.onDropped('error', explain(e)); continue; }
+        let late = null; // things can change while "typing…" shows: asked again right before the message goes
+        try { await deliver(w.jid, w.text, true, { typingMs: w.typingMs, stillOk: () => !(late = dropReason(w)) }); }
+        catch (e) {
+          if (late) w.onDropped(...late);
+          else { log('send failed', w.jid, e.message); w.onDropped('error', explain(e), true); }
+          continue;
+        }
         w.onSent();
       } catch (e) { log('paced send:', w.jid, e.message); }
       finally { waiting = waiting.filter((x) => x !== w); } // only now: it holds back the group's next answer until here
     }
   }
-  const askDropped = (jid) => (outcome, why) => setStatus(jid, outcome === 'error' ? 'The question about missing details may not have been sent. Check the group.' : `Question about missing details not sent: ${why}`);
+  const askDropped = (jid) => (outcome, why, failed) => setStatus(jid, failed ? 'The question about missing details may not have been sent. Check the group.'
+    : outcome === 'skipped' ? 'Question not sent: new messages came in.'
+    : `The question was not sent: ${outcome === 'error' ? 'WhatsApp was not connected' : 'AI was turned off'}.`);
   const books = createBooks({ data, log, deliver: (jid, text) => paced(jid, text, { kind: 'ask', onDropped: askDropped(jid) }) });
   const records = createRecords({ data }); // the common way (see common.js)
   // other apps that receive the transactions (see destinations.js); their progress shows on the journeys as the "Send to" step
@@ -543,7 +570,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
         track({ ids: partIds }, (j) => { j.steps.relevant = step(n || text ? 'done' : 'skip', note); });
         setStatus(jid, text ? note : `${note}. ${reason}`.trim());
         if (!text) { finish(partIds, outcome, null, '', note, { reason }); continue; }
-        if (answer) finish(answer.ids, answer.outcome, null, '', answer.note); // a later batch has the newer reply
+        if (answer) finish(answer.ids, answer.outcome, null, '', answer.note, { reason: answer.reason }); // a later batch has the newer reply
         answer = { ids: partIds, text, reason, note, outcome, kept: n > 0 };
       }
     } catch (e) { // the reply from an earlier batch still goes out: its messages are not the ones that failed

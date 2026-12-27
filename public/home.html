@@ -966,7 +966,7 @@ const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codeP
 const initials = (s) => (String(s).match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
 const avatar = (name, cls = 'av') => { const a = el('div', { className: cls, textContent: initials(name), ariaHidden: 'true' }); a.style.setProperty('--h', hue(name)); return a; };
 const latestIn = () => { const m = new Map(); for (const j of journeys) m.set(j.group, j); return m; };
-const STAGE = (j) => !isLive(j) ? '' : j.steps.reply ? (j.steps.reply.note?.startsWith('Replying') ? j.steps.reply.note : 'Writing a reply') : j.steps.relevant ? 'Quick check' : 'Waiting for a pause';
+const STAGE = (j) => !isLive(j) ? '' : j.steps.reply ? (j.steps.reply.note?.startsWith('Replying') ? j.steps.reply.note : 'Writing a reply') : j.steps.relevant ? (/^(Reading the chat|Records:|Nothing to keep)/.test(j.steps.relevant.note) ? 'Reading the chat' : 'Quick check') : 'Waiting for a pause';
 const endOf = (j) => Math.max(...STEP.map((k) => (j.steps[k] && j.steps[k].at) || 0), j.repliedAt || 0, j.at);
 const isLive = (j) => j && (j.outcome === 'pending' || j.outcome === 'pending-send');
 

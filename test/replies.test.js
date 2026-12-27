@@ -11,7 +11,7 @@ function setup({ related = true, reply = { reply: true, message: 'Hello', reason
   const sent = [], opts = [], calls = { related: 0, reply: 0, learn: 0 }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
   const r = createReplies({
     data, active, pace, dailyLimit: () => limit,
-    send: async (jid, text, o) => { if (sendFails) throw new Error('x'); await typing; sent.push([jid, text]); opts.push(o); },
+    send: async (jid, text, o) => { if (sendFails) throw new Error('x'); await typing; if (o?.stillOk && !o.stillOk()) throw new Error('dropped'); sent.push([jid, text]); opts.push(o); }, // like server.js: asked again after "typing…"
     context: (jid, ids) => ({ group: 'Dev', context: [], fresh: ids.map((id) => ({ id, time: '', name: 'A', type: 'chat', body: 'q' })), images: [] }),
     history: () => ({ group: 'Dev', messages: chat }),
     ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; during?.(r); return reply; },
@@ -441,4 +441,42 @@ test('a waiting reminder does not hold back answers', async () => {
   await r.tick(at('08:30')); assert.equal(calls.remind, 1);
   r.onMessage(J, msg()); await r.tick(later());
   assert.equal(calls.reply, 1);
+});
+
+// ---- after a restart, and right before sending ----
+const STALE = 'Not sent: the app restarted while it waited';
+const restarted = (data) => createReplies({ data, send: async () => {}, context: () => ({ group: 'Dev', context: [], fresh: [], images: [] }), ai: () => null });
+test('a "Replying in…" journey nobody holds any more is closed once it is too old', async () => {
+  const { r, data } = slow(); const m = msg(); r.onMessage(J, m);
+  await r.tick(later());
+  const other = restarted(data);
+  await other.flush(Date.now() + 250000); // another copy may still be about to send it
+  assert.equal(journey(other, m.id).outcome, 'pending');
+  await other.flush(Date.now() + 256000);
+  const j = journey(other, m.id);
+  assert.deepEqual([j.outcome, j.note, j.steps.reply.s, j.steps.reply.note], ['error', STALE, 'fail', STALE]);
+});
+test('a journey whose reply is still in this queue is never closed as stale', async () => {
+  const { r, sent } = setup({ pace: () => 3 * 864e5 }); const m = msg(); r.onMessage(J, m);
+  await r.tick(later());
+  await r.flush(Date.now() + 3600000);
+  assert.deepEqual([sent.length, journey(r, m.id).outcome], [0, 'pending']);
+});
+test('a person answering while "typing…" shows: not sent, and the text is not remembered as ours', async () => {
+  let done; const { r, sent } = slow({ typing: new Promise((ok) => (done = ok)) }); const m = msg(); r.onMessage(J, m);
+  await r.tick(later());
+  const sending = r.flush(due());
+  r.onMessage(J, msg({ fromMe: true, body: 'I will check' }));
+  done(); await sending;
+  assert.equal(sent.length, 0);
+  assert.deepEqual([journey(r, m.id).outcome, journey(r, m.id).note], ['stood-down', 'A person answered first']);
+  const same = msg({ fromMe: true, body: 'Hello' }); r.onMessage(J, same);
+  assert.equal(journey(r, same.id)?.outcome, 'person');
+});
+test('two flushes at once send a due message once', async () => {
+  let done; const { r, sent } = slow({ typing: new Promise((ok) => (done = ok)) });
+  r.onMessage(J, msg()); await r.tick(later());
+  const both = [r.flush(due()), r.flush(due())];
+  done(); await Promise.all(both);
+  assert.deepEqual(sent, [[J, 'Hello']]);
 });

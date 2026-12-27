@@ -228,11 +228,11 @@ test('short @numbers are not phone mentions and stay in a question', () => {
 // ---------------- the common way inside the replies engine ----------------
 const say = (more = {}) => ({ id: 'm' + Math.random(), when: Date.now(), fromMe: false, type: 'chat', body: 'Filled diesel for 50 today', mediaFile: '', ...more });
 const AFTER_QUIET = () => Date.now() + 9000, AFTER_LONG = () => Date.now() + 46000;
-function engine({ group = {}, answer = {}, related = true, pace = () => 0, during, common } = {}) {
+function engine({ group = {}, answer = {}, related = true, pace = () => 0, during, common, active } = {}) {
   const sent = [], calls = { related: 0, reply: 0, common: [] }, data = fs.mkdtempSync(path.join(os.tmpdir(), 'common-'));
   const out = { reply: true, message: 'Noted', reason: 'why', records: [item()], ...answer };
   const r = createReplies({
-    data, pace,
+    data, pace, active,
     send: async (jid, text) => { sent.push(text); },
     context: (jid, ids) => ({ group: 'Drivers', context: [], fresh: ids.map((id) => ({ id, time: 't', name: 'A', type: 'chat', body: 'q', media: '' })), images: [] }),
     ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; return { reply: true, message: 'Old way', reason: '' }; },
@@ -398,4 +398,35 @@ test('common ask: no question right behind a reply that is still waiting', async
   r.onMessage(J, say()); await r.tick(AFTER_LONG()); await r.tick(Date.now() + 11 * MIN);
   assert.equal(sent.length, 0);
   assert.equal(r.records(J)[0].askedAt, 0);
+});
+
+// a question that waits its paced time: asked for now, due later
+async function waitingQuestion(o = {}) {
+  let delay = 0;
+  const e = engine({ group: { commonAsk: true }, answer: { reply: false, message: '' }, pace: () => delay, ...o });
+  e.r.onMessage(J, say()); await e.r.tick(AFTER_LONG());
+  delay = 864e5; await e.r.tick(Date.now() + 11 * MIN);
+  assert.equal(e.sent.length, 0);
+  return e;
+}
+test('a waiting question is dropped when new messages came in, and is not asked again', async () => {
+  const { r, sent } = await waitingQuestion();
+  r.onMessage(J, say()); await r.flush(Date.now() + 2 * 864e5);
+  assert.equal(sent.length, 0);
+  assert.equal(r.status(J).text, 'Question not sent: new messages came in.');
+  assert.ok(r.records(J)[0].askedAt);
+});
+test('a dropped question says it was not sent, and why', async () => {
+  let up = true;
+  const a = await waitingQuestion({ active: () => up }); up = false; await a.r.flush(Date.now() + 2 * 864e5);
+  assert.equal(a.r.status(J).text, 'The question was not sent: WhatsApp was not connected.');
+  const b = await waitingQuestion(); b.r.saveGroup(J, { on: false }); await b.r.flush(Date.now() + 2 * 864e5);
+  assert.equal(b.r.status(J).text, 'The question was not sent: AI was turned off.');
+  assert.deepEqual([a.sent.length, b.sent.length], [0, 0]);
+});
+test('a later batch with a newer reply: the earlier one keeps its reason', async () => {
+  const { r } = engine({ group: { commonAsk: true }, common: (input, n) => ({ reply: true, message: 'R' + n, reason: 'why' + n, records: [] }) });
+  for (let i = 0; i < 20; i++) r.onMessage(J, say({ id: 'n' + i }));
+  await r.tick(AFTER_LONG());
+  assert.deepEqual([trip(r, 'n0').reason, trip(r, 'n19').reason], ['why1', 'why2']);
 });

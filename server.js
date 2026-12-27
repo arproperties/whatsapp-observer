@@ -305,12 +305,13 @@ const replies = createReplies({
   active: () => WA_OFF || (isOwner && state.status === 'connected'),
   dailyLimit: () => Number(liveSetting('AI_DAILY_LIMIT')) || 300,
   ai: () => { const key = liveSetting('CLAUDE_API_KEY'); return key ? claude({ key, model: liveSetting('AI_MODEL') || 'claude-opus-5-6' }) : null; },
-  send: async (jid, text, { typingMs } = {}) => {
+  send: async (jid, text, { typingMs, stillOk } = {}) => {
     if (WA_OFF) return testSent(jid, text); // test mode: shown in the chat on the page only
     if (typingMs) { // sent by the app itself: show "typing…" first, like a person
       await sock.sendPresenceUpdate('composing', jid);
       await new Promise((ok) => setTimeout(ok, typingMs));
       await sock.sendPresenceUpdate('paused', jid);
+      if (stillOk && !stillOk()) throw new Error('held back'); // a person answered (or AI off) while it was "typing…"
     }
     if (!(await sock.sendMessage(jid, { text }))?.key?.id) throw new Error('not sent');
   },
