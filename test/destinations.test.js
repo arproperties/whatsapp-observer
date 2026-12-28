@@ -220,3 +220,13 @@ test('the log comes a page at a time, newest first, without skipping rows saved 
   assert.deepEqual(seen, ['k6', 'k4', 'k5', 'k2', 'k3', 'k0', 'k1']);
   assert.equal(d.log({ before: '999:zz' }).items.length, 0);
 });
+
+test('the log can show one destination only, with counts per destination for the filter', async () => {
+  const { d, dest, tx } = setup({ answer: (url) => (url.includes('hr') ? { status: 400 } : { status: 200, body: { id: 77 } }) });
+  const hr = d.save({ name: 'HR', on: true, url: 'http://app.test/api/hr', sample: '{"name": "x"}', groups: [JID] });
+  d.queue(JID, [tx]); await d.tick();
+  assert.equal(d.log().items.length, 2);
+  assert.deepEqual(d.log({ dest: hr.id }).items.map((x) => x.dest), ['HR']);
+  assert.deepEqual(d.log({ dest: dest.id }).items.map((x) => x.dest), ['Books']);
+  assert.deepEqual(d.log().counts, { [dest.id]: { n: 1, failed: 0 }, [hr.id]: { n: 1, failed: 1 } });
+});

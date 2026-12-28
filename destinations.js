@@ -352,13 +352,16 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
   // one page of the log, newest first; `before` is the cursor of the last row already shown ("<at>:<key>"), so ties on `at` never skip a row
   const cursor = (x) => `${x.at}:${x.key}`;
   const newer = (a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
-  const log_ = ({ before = '', limit = 30 } = {}) => {
-    const rows = Object.values(deliveries()).sort(newer);
+  // `dest`: only that destination's rows. counts: per destination, how many there are and how many failed (for the filter buttons).
+  const log_ = ({ before = '', limit = 30, dest = '' } = {}) => {
+    const every = Object.values(deliveries()), counts = {};
+    for (const x of every) { const c = (counts[x.destId] ||= { n: 0, failed: 0 }); c.n++; if (x.status === 'failed') c.failed++; }
+    const rows = every.filter((x) => !dest || x.destId === dest).sort(newer);
     const [at, ...k] = String(before).split(':'), key = k.join(':');
     const from = before ? rows.findIndex((x) => newer(x, { at: Number(at), key }) > 0) : 0;
     const page = from < 0 ? [] : rows.slice(from, from + limit);
     return { items: page.map(({ tx, ...x }) => ({ ...x, amount: tx?.amount, currency: tx?.currency, party: tx?.party, purpose: tx?.purpose, date: tx?.date, summary: tx?.summary })),
-      next: from >= 0 && from + limit < rows.length ? cursor(page[page.length - 1]) : null };
+      next: from >= 0 && from + limit < rows.length ? cursor(page[page.length - 1]) : null, counts };
   };
   return { list, linked, save: saveDest, remove, queue, tick, recover, again, preview, check, log: log_ };
 }
