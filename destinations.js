@@ -352,16 +352,24 @@ export function createDestinations({ data, ai, files: fileOf, log = () => {}, jo
   // one page of the log, newest first; `before` is the cursor of the last row already shown ("<at>:<key>"), so ties on `at` never skip a row
   const cursor = (x) => `${x.at}:${x.key}`;
   const newer = (a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
-  // `dest`: only that destination's rows. counts: per destination, how many there are and how many failed (for the filter buttons).
-  const log_ = ({ before = '', limit = 30, dest = '' } = {}) => {
-    const every = Object.values(deliveries()), counts = {};
+  // Filters: `dest` one destination; `status` sent, failed, skipped or waiting; `q` words that must all appear in the row.
+  // counts: per destination, how many and how many failed (the tabs); states: per status within the chosen destination.
+  const STATES = { sent: ['sent'], failed: ['failed'], skipped: ['skipped'], waiting: ['queued', 'retry', 'sending'] };
+  const stateOf = (x) => Object.keys(STATES).find((k) => STATES[k].includes(x.status)) || 'waiting';
+  const words = (q) => String(q || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  const text_ = (x) => [x.dest, x.reason, x.error, x.remoteId, x.tx?.party, x.tx?.purpose, x.tx?.summary, x.tx?.amount, x.tx?.date,
+    JSON.stringify(x.tx?.details || ''), JSON.stringify(x.request?.payload || x.payload || ''), ...(x.tx?.sources || []).map((s) => s.text)].join(' ').toLowerCase();
+  const log_ = ({ before = '', limit = 30, dest = '', status = '', q = '' } = {}) => {
+    const every = Object.values(deliveries()), counts = {}, states = { sent: 0, failed: 0, skipped: 0, waiting: 0 };
     for (const x of every) { const c = (counts[x.destId] ||= { n: 0, failed: 0 }); c.n++; if (x.status === 'failed') c.failed++; }
-    const rows = every.filter((x) => !dest || x.destId === dest).sort(newer);
+    const mine = every.filter((x) => !dest || x.destId === dest), find = words(q);
+    for (const x of mine) states[stateOf(x)]++;
+    const rows = mine.filter((x) => (!STATES[status] || stateOf(x) === status) && (!find.length || ((t) => find.every((w) => t.includes(w)))(text_(x)))).sort(newer);
     const [at, ...k] = String(before).split(':'), key = k.join(':');
     const from = before ? rows.findIndex((x) => newer(x, { at: Number(at), key }) > 0) : 0;
     const page = from < 0 ? [] : rows.slice(from, from + limit);
     return { items: page.map(({ tx, ...x }) => ({ ...x, amount: tx?.amount, currency: tx?.currency, party: tx?.party, purpose: tx?.purpose, date: tx?.date, summary: tx?.summary })),
-      next: from >= 0 && from + limit < rows.length ? cursor(page[page.length - 1]) : null, counts };
+      next: from >= 0 && from + limit < rows.length ? cursor(page[page.length - 1]) : null, counts, states, found: rows.length };
   };
   return { list, linked, save: saveDest, remove, queue, tick, recover, again, preview, check, log: log_ };
 }

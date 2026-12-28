@@ -212,6 +212,9 @@
   .tabs button { flex: 1; min-height: 38px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: #c9c5e8; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
   .tabs button:hover { color: #fff; } .tabs button[aria-selected="true"] { color: #fff; background: linear-gradient(135deg, #7c3aed, #db2777); }
   .tabs button[hidden], .check[hidden] { display: none; }
+  /* Send to apps: one tab per app above what was sent; long names wrap instead of running off a phone screen */
+  .tabs.dtabs { margin: 0; flex-wrap: wrap; border-radius: 22px; }
+  .tabs.dtabs button { flex: 1 1 auto; white-space: normal; padding: 6px 12px; }
   .tr { border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); padding: 11px 14px; }
   .tr summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; cursor: pointer; list-style: none; }
   .tr summary::-webkit-details-marker { display: none; }
@@ -493,7 +496,9 @@
       <div class="line"><button class="btn small primary" id="destnew" type="button">+ New destination</button><span class="muted" id="destmsg" role="status"></span></div>
       <div class="dlist" id="destlist"></div>
       <span class="label" style="margin-top:8px">What was sent</span>
-      <div class="seg" id="destfilter"></div>
+      <div class="tabs dtabs" id="destfilter" role="tablist" aria-label="Which app"></div>
+      <div class="line"><div class="seg" id="deststatus" role="group" aria-label="Which status"></div>
+        <input class="field" id="destsearch" type="search" placeholder="Search: name, party, amount, reason…" aria-label="Search what was sent" style="flex:1;min-width:180px"></div>
       <div class="dlist" id="destlog"></div>
       <div class="line"><button class="btn small" id="destmore" type="button" hidden>Show older</button></div>
     </div>
@@ -1360,10 +1365,15 @@ poll(); loadAgents().catch(() => {}).then(loadJourneys);
 // ---------------- Send to: other apps that receive the transactions ----------------
 const DSTATUS = { sent: 'Sent', failed: 'Failed', retry: 'Will retry', queued: 'Waiting', sending: 'Sending', skipped: 'Not for this app' };
 let dest = { list: [], log: [], groups: [], test: false }, dcur = null;
-let destFilter = ''; // the destination whose deliveries show; '' = all
+// What was sent: one app (tab), one status and a search, all together. '' = all.
+let destFilter = '', destStatus = '', destQuery = '';
+const logQuery = () => [destFilter && 'dest=' + encodeURIComponent(destFilter), destStatus && 'status=' + destStatus, destQuery && 'q=' + encodeURIComponent(destQuery)].filter(Boolean).join('&');
+function refilter() { dest.log = []; delete dest.next; drawDest(); loadDest().catch(() => say('destmsg', 'Could not load', true)); }
+let searchWait = 0;
+$('destsearch').oninput = () => { clearTimeout(searchWait); searchWait = setTimeout(() => { const q = $('destsearch').value.trim(); if (q !== destQuery) { destQuery = q; refilter(); } }, 300); };
 async function loadDest() {
-  const f = destFilter, r = await (await get('/api/destinations' + (f ? '?dest=' + encodeURIComponent(f) : ''))).json(), was = dest?.log || [];
-  if (f !== destFilter) return; // the filter changed while this was loading
+  const f = logQuery(), r = await (await get('/api/destinations' + (f ? '?' + f : ''))).json(), was = dest?.log || [];
+  if (f !== logQuery()) return; // the filters changed while this was loading
   // the list refreshes every few seconds: keep the older ones already shown with "Show older"
   const last = r.log[r.log.length - 1], have = new Set(r.log.map((x) => x.key));
   const older = last && r.next && dest?.next !== undefined ? was.filter((x) => !have.has(x.key) && x.at <= last.at) : [];
@@ -1386,24 +1396,32 @@ function drawDest() {
   }) : [el('p', { className: 'empty', textContent: 'No destination yet. Add one: Ledgerly, saifsys, any app with an API.' })]));
   const counts = dest.counts || {};
   if (destFilter && !dest.list.some((d) => d.id === destFilter)) destFilter = '';
-  const chip = (id, label) => { const b = el('button', { type: 'button', className: destFilter === id ? 'on' : '', textContent: label });
-    b.onclick = () => { if (destFilter === id) return; destFilter = id; dest.log = []; delete dest.next; drawDest(); loadDest().catch(() => say('destmsg', 'Could not load', true)); }; return b; };
+  const tab = (id, label) => { const b = el('button', { type: 'button', role: 'tab', textContent: label }); b.setAttribute('aria-selected', String(destFilter === id));
+    b.onclick = () => { if (destFilter === id) return; destFilter = id; destStatus = ''; refilter(); }; return b; };
   const total = Object.values(counts).reduce((a, c) => a + c.n, 0);
-  $('destfilter').replaceChildren(...(dest.list.length > 0 && total ? [chip('', `All · ${total}`), ...dest.list.map((d) => {
+  $('destfilter').replaceChildren(...(dest.list.length > 0 && total ? [tab('', `All · ${total}`), ...dest.list.map((d) => {
     const c = counts[d.id] || { n: 0, failed: 0 };
-    return chip(d.id, `${d.name} · ${c.n}${c.failed ? ` · ${c.failed} failed` : ''}`);
+    return tab(d.id, `${d.name} · ${c.n}${c.failed ? ` · ${c.failed} failed` : ''}`);
   })] : []));
+  $('destfilter').hidden = !$('destfilter').children.length;
+  // the status filter, with how many of each in the chosen app
+  const st = dest.states || {}, chip = (k, label) => { const b = el('button', { type: 'button', className: destStatus === k ? 'on' : '', textContent: label });
+    b.onclick = () => { if (destStatus === k) return; destStatus = k; refilter(); }; return b; };
+  $('deststatus').replaceChildren(...(total ? [chip('', 'All'), ...[['sent', 'Sent'], ['failed', 'Failed'], ['skipped', 'Not for this app'], ['waiting', 'Waiting']]
+    .filter(([k]) => st[k] || destStatus === k).map(([k, label]) => chip(k, `${label} · ${st[k] || 0}`))] : []));
+  $('deststatus').parentElement.hidden = !total;
   // ...and the ones open stay open
   openLog = new Set([...$('destlog').querySelectorAll('details[open]')].map((d) => d.dataset.key));
-  $('destlog').replaceChildren(...(dest.log.length ? dest.log.map(logRow) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nothing sent yet.' })]));
+  const none = destStatus || destQuery ? `Nothing matches${destQuery ? ` "${destQuery}"` : ''}.` : 'Nothing sent yet.';
+  $('destlog').replaceChildren(...(dest.log.length ? dest.log.map(logRow) : [el('p', { className: 'muted', style: 'margin:0', textContent: none })]));
   $('destmore').hidden = !dest.next;
 }
 // older deliveries come a page at a time, after the last row shown
 $('destmore').onclick = async () => {
   const b = $('destmore'); b.disabled = true; b.textContent = 'Loading…';
   try {
-    const f = destFilter, r = await (await get('/api/destinations?before=' + encodeURIComponent(dest.next) + (f ? '&dest=' + encodeURIComponent(f) : ''))).json();
-    if (f !== destFilter) return;
+    const f = logQuery(), r = await (await get('/api/destinations?before=' + encodeURIComponent(dest.next) + (f ? '&' + f : ''))).json();
+    if (f !== logQuery()) return;
     dest.log.push(...r.log); dest.next = r.next;
     $('destlog').append(...r.log.map(logRow)); b.hidden = !r.next;
   } catch { say('destmsg', 'Could not load older ones', true); }

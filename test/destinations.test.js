@@ -230,3 +230,17 @@ test('the log can show one destination only, with counts per destination for the
   assert.deepEqual(d.log({ dest: dest.id }).items.map((x) => x.dest), ['Books']);
   assert.deepEqual(d.log().counts, { [dest.id]: { n: 1, failed: 0 }, [hr.id]: { n: 1, failed: 1 } });
 });
+
+test('the log can show one status and search every row, with counts per status for the chosen app', async () => {
+  const { d, dest, tx } = setup({ answer: (url) => (url.includes('hr') ? { status: 400 } : { status: 200, body: { id: 77 } }) });
+  const hr = d.save({ name: 'HR', on: true, url: 'http://app.test/api/hr', sample: '{"name": "x"}', groups: [JID] });
+  d.queue(JID, [tx, { id: 't2', amount: 9, party: 'Kevin Paul', sources: [{ id: 'm2', time: '11:00', name: 'Ali', text: 'night 8pm to 8am' }] }]); await d.tick();
+  assert.deepEqual(d.log({ status: 'failed' }).items.map((x) => x.dest), ['HR', 'HR']);
+  assert.deepEqual(d.log({ dest: dest.id }).states, { sent: 2, failed: 0, skipped: 0, waiting: 0 });
+  assert.deepEqual(d.log({ dest: hr.id }).states, { sent: 0, failed: 2, skipped: 0, waiting: 0 });
+  // words in any order, any case, anywhere in the row (party, chat text, payload, answer...)
+  assert.deepEqual(d.log({ q: 'kevin PAUL' }).items.map((x) => x.txId), ['t2', 't2']);
+  assert.equal(d.log({ q: 'night 8am', dest: hr.id, status: 'failed' }).found, 1);
+  assert.equal(d.log({ q: 'paid', status: 'sent' }).found, 1); // t1's chat text
+  assert.equal(d.log({ q: 'nobody' }).items.length, 0);
+});
