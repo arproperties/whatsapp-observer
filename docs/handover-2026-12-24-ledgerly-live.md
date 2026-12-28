@@ -120,9 +120,9 @@ Amounts in lines (amount, debit, credit) are in fils: AED x 100 as a whole numbe
 - When the skill's rules change in claude.ai, paste the changed rules into the Instructions box too; the program does not sync with skills.
 - The Test message button shows only when WhatsApp is off, so it won't appear on live.
 
-## Still open: Ledgerly reads account codes (deploy only)
+## Done: Ledgerly reads account codes (live 28 Dec 2026)
 
-**28 Dec: the code is done and pushed** (Ledgerly `main`, commit 8bf07fb; worked in `~/Sites/Accounting`, same repo). `codesToIds` in `server/vouchers.js` turns `cash_account_code` and `lines[].account_code` into ids before `draftFields`; an unknown code, a parent or closed account, or an expense on a PV (CFO rule) stays empty, the draft is marked Not confirmed and `confirm_note` says why. An id that is sent wins. Test added in `tests/vouchers.test.js`; full suite 120/123, the one failure is the saifsys sync "waiting check" test, failing the same without this change. The same push carried the owner's "Supplier refund" commit (63c277a). **Left: deploy Ledgerly to Hostinger**, with a yes first. Below is how it was before, kept for reference.
+**28 Dec: the code is done and pushed** (Ledgerly `main`, commit 8bf07fb; worked in `~/Sites/Accounting`, same repo). `codesToIds` in `server/vouchers.js` turns `cash_account_code` and `lines[].account_code` into ids before `draftFields`; an unknown code, a parent or closed account, or an expense on a PV (CFO rule) stays empty, the draft is marked Not confirmed and `confirm_note` says why. An id that is sent wins. Test added in `tests/vouchers.test.js`; full suite 120/123, the one failure is the saifsys sync "waiting check" test, failing the same without this change. The same push carried the owner's "Supplier refund" commit (63c277a). **Deployed to live Ledgerly on 28 Dec** (Hostinger build 01a2bbab, owner's go): drafts from WhatsApp now arrive with their accounts filled. Below is how it was before, kept for reference.
 
 Half done on purpose (27 Dec). WA Observer sends `cash_account_code` and `lines[].account_code` (chart codes such as 1212003). Ledgerly's draft API (`server/vouchers.js`, `draftFields`) only reads `cash_account_id` / `account_id` and ignores unknown fields, so drafts save fine with the accounts empty.
 
