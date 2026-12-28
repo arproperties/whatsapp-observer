@@ -620,7 +620,7 @@ const server = http.createServer(async (req, res) => {
           if (!WA_OFF) throw new UserError('Test messages work only when WhatsApp is off (test mode)');
           return json(res, 200, testMessage(await readJson(req, 16e6)));
         }
-        const b = await readJson(req, dest === 'destinations' ? 2e6 : 1e5); // a destination can bring its reference lists (CSV)
+        const b = await readJson(req);
         if (dest === 'destinations') return json(res, 200, D.save(b));
         if (dest === 'destinations/delete') { D.remove(String(b.id || '')); return json(res, 200, { ok: true }); }
         if (dest === 'destinations/check') return json(res, 200, { results: await D.check(String(b.id || '')) });
@@ -674,7 +674,7 @@ const server = http.createServer(async (req, res) => {
           return st ? json(res, 200, st) : json(res, 404, { error: 'Not found' });
         }
         if (req.method !== 'POST' || req.headers['x-wa-action'] !== '1') return json(res, 405, { error: 'Use POST' });
-        const b = await readJson(req);
+        const b = await readJson(req, ai === 'agents' ? 2e6 : 1e5); // an agent can bring its reference lists (CSV)
         if (ai === 'agents') return json(res, 200, replies.saveAgent(b));
         if (ai === 'agents/delete') { replies.deleteAgent(String(b.id || '')); return json(res, 200, { ok: true }); }
         if (ai === 'group') return json(res, 200, replies.saveGroup(jidFor(b.group), b));

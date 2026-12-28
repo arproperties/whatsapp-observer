@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createRecords, question, COMMON, commonPrompt, commonContent } from '../common.js';
-import { claude, createReplies } from '../replies.js';
+import { claude, createReplies, sys } from '../replies.js';
+import { csvList } from '../lib.js';
 
 const J = '120@g.us', MIN = 60000, T0 = 1_800_000_000_000;
 const store = () => { const data = fs.mkdtempSync(path.join(os.tmpdir(), 'common-')); return { data, r: createRecords({ data }) }; };
@@ -436,4 +437,36 @@ test('a later batch with a newer reply: the earlier one keeps its reason', async
   for (let i = 0; i < 20; i++) r.onMessage(J, say({ id: 'n' + i }));
   await r.tick(AFTER_LONG());
   assert.deepEqual([trip(r, 'n0').reason, trip(r, 'n19').reason], ['why1', 'why2']);
+});
+
+test('reference lists on the agent: saved, never shown back in full, kept on the next save, read with every call', async () => {
+  const { r, calls } = engine();
+  const a = r.agents()[0], csv = '﻿Employee Code,Full Name\r\nE001,Kevin Paul\r\nE002,Cyprian Azih\r\n\r\n';
+  const saved = r.saveAgent({ id: a.id, name: 'Dev', persona: 'P', lists: [{ name: 'Employees', text: csv }] });
+  assert.deepEqual([saved.lists[0].name, saved.lists[0].rows, saved.lists[0].columns, saved.lists[0].text], ['Employees', 2, ['Employee Code', 'Full Name'], undefined]);
+  assert.equal(r.agentsView(() => 'Drivers')[0].lists[0].text, undefined);
+  // the page sends a kept list back by id only (renamed here); a save without lists leaves them as they are
+  r.saveAgent({ id: a.id, name: 'Dev', persona: 'P', lists: [{ id: saved.lists[0].id, name: 'Staff' }] });
+  r.saveAgent({ id: a.id, name: 'Dev', persona: 'P2' });
+  r.onMessage(J, say()); await r.tick(AFTER_QUIET());
+  assert.deepEqual(calls.common[0].agent.lists.map((l) => [l.name, l.text]), [['Staff', 'Employee Code,Full Name\nE001,Kevin Paul\nE002,Cyprian Azih']]);
+  // removed when the page sends none; a kept list that no longer exists is refused
+  assert.deepEqual(r.saveAgent({ id: a.id, name: 'Dev', persona: 'P2', lists: [] }).lists, []);
+  assert.throws(() => r.saveAgent({ id: a.id, name: 'Dev', lists: [{ id: 'gone', name: 'X' }] }), /was not uploaded/);
+});
+
+test('the lists go into the instructions, cached, only when the agent has some', () => {
+  assert.equal(sys({ lists: [] }, 'Rules'), 'Rules');
+  assert.equal(sys(undefined, 'Rules'), 'Rules');
+  const [block] = sys({ lists: [{ name: 'Employees', text: 'code,name\nE1,Kevin Paul' }] }, 'Rules');
+  assert.deepEqual(block.cache_control, { type: 'ephemeral' });
+  assert.match(block.text, /^Rules\n\nThe manager's reference lists/);
+  assert.match(block.text, /<list name="Employees">\ncode,name\nE1,Kevin Paul\n<\/list>$/);
+});
+
+test('a CSV list is checked: empty, not text, too many rows', () => {
+  assert.throws(() => csvList('\n \n', 'X'), /is empty/);
+  assert.throws(() => csvList('a,b\n\u0001\u0002', 'X'), /not a CSV/);
+  assert.throws(() => csvList('name\n' + 'x\n'.repeat(2001), 'X'), /2001 rows/);
+  assert.deepEqual(csvList('"Code";"Name"\nE1;Ali').columns, ['Code', 'Name']);
 });

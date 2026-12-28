@@ -127,3 +127,16 @@ export function loginLimiter(file, { perIp = 5, total = 30, windowMs = 10 * 6000
     ok(ip, now = Date.now()) { load(now); if (mem.ips[ip]) { delete mem.ips[ip]; save(); } },
   };
 }
+
+// Reference lists: CSV files the manager uploads on an agent (e.g. the employees, with code and full name).
+// The AI reads them with the group's rules. Checked and trimmed here: text, rows (without the header) and the header's columns.
+export const LIST_LIMITS = { lists: 5, size: 300000, rows: 2000, name: 60 };
+export function csvList(raw, name = 'List', Err = Error) {
+  const t = String(raw).replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).join('\n');
+  if (!t) throw new Err(`The list "${name}" is empty`);
+  if (/[\u0000-\u0008\u000E-\u001F]/.test(t)) throw new Err(`The list "${name}" is not a CSV text file`);
+  if (t.length > LIST_LIMITS.size) throw new Err(`The list "${name}" is too big (at most ${LIST_LIMITS.size / 1000} KB). Keep only the columns the AI needs.`);
+  const lines = t.split('\n');
+  if (lines.length - 1 > LIST_LIMITS.rows) throw new Err(`The list "${name}" has ${lines.length - 1} rows (at most ${LIST_LIMITS.rows})`);
+  return { text: t, rows: lines.length - 1, columns: lines[0].split(/[,;\t]/).map((c) => c.trim().replace(/^"|"$/g, '')).filter(Boolean).slice(0, 20) };
+}
