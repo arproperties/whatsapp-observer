@@ -47,7 +47,7 @@ export const fillSchema = (sample) => ({ type: 'json_schema', schema: {
 
 export const fillPrompt = ({ name, instructions }) => `You fill in a record for the app "${name}" from a money transaction that was read from a WhatsApp group.
 
-Return payload in exactly the given structure. The sample in <sample> shows the structure and the kind of value each field takes; its values are only examples, never copy them. Fill each field from the transaction and its messages. Keep text short: apps limit how long a field may be. Use null for anything they don't show: never guess an amount, date, name, code or id. Never invent an id: fill an id field only when the instructions or the messages give it plainly; otherwise null.
+Return payload in exactly the given structure. The sample in <sample> shows the structure and the kind of value each field takes; its values are only examples, never copy them. Fill each field from the transaction and its messages. The transaction's own details come first: the group's agent has already checked them (for example a name written as on its employee list), so where they and the messages differ, use the details. The messages are there for what the details lack. Keep text short: apps limit how long a field may be. Use null for anything they don't show: never guess an amount, date, name, code or id. Never invent an id: fill an id field only when the instructions or the messages give it plainly; otherwise null.
 
 Set send to false, with the reason, when this transaction does not belong in "${name}" according to the instructions. Otherwise send is true. Put a short reason in reason; the manager reads it.
 

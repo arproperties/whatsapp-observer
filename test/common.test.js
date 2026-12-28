@@ -271,7 +271,7 @@ test('common on, nothing linked or asked: unrelated messages stop at the cheap c
   assert.equal(trip(r, m.id).outcome, 'unrelated');
 });
 test('common with a destination linked: the long wait, no head start, no pre-check, records queued for it', async () => {
-  const { r, calls } = engine({ group: { headStart: 180 }, answer: { reply: false, message: '' } });
+  const { r, calls } = engine({ group: { headStart: 180 }, answer: { reply: false, message: '', records: [item({ missing: '' })] } });
   link(r); link(r, { name: 'Off', on: false }); link(r, { name: 'Other group', groups: ['9@g.us'] });
   assert.deepEqual(r.destinations.linked(J), ['Fleet']);
   const m = say(); r.onMessage(J, m);
@@ -469,4 +469,24 @@ test('a CSV list is checked: empty, not text, too many rows', () => {
   assert.throws(() => csvList('a,b\n\u0001\u0002', 'X'), /not a CSV/);
   assert.throws(() => csvList('name\n' + 'x\n'.repeat(2001), 'X'), /2001 rows/);
   assert.deepEqual(csvList('"Code";"Name"\nE1;Ali').columns, ['Code', 'Name']);
+});
+
+test('a record goes to other apps only once the agent has it complete, or a person marks it complete', async () => {
+  const unclear = item({ summary: 'Shahid 8am-8pm', missing: 'full name (2 Shahids)' });
+  const { r } = engine({ answer: { reply: false, message: '' }, common: (input, n) => ({ reply: false, message: '', reason: '',
+    records: n === 1 ? [unclear] : [item({ id: input.known[0].id, summary: 'Shahid Khan 8am-8pm', missing: '' })] }) });
+  link(r);
+  r.onMessage(J, say({ body: 'Shahid 8am-8pm' })); await r.tick(AFTER_LONG());
+  assert.equal(r.records(J)[0].missing, 'full name (2 Shahids)');
+  assert.equal(r.destinations.log().items.length, 0); // held back: nothing for Send to apps yet
+  r.onMessage(J, say({ body: 'Shahid Khan' })); await r.tick(AFTER_LONG() + 60000);
+  assert.deepEqual(r.destinations.log().items.map((x) => [x.status, x.summary]), [['queued', 'Shahid Khan 8am-8pm']]);
+
+  // "Complete as it is" on the Records tab sends one that is still missing something
+  const b = engine({ answer: { reply: false, message: '', records: [unclear] } });
+  link(b.r);
+  b.r.onMessage(J, say()); await b.r.tick(AFTER_LONG());
+  assert.equal(b.r.destinations.log().items.length, 0);
+  assert.equal(b.r.markRecord(J, b.r.records(J)[0].id, 'ok'), true);
+  assert.equal(b.r.destinations.log().items.length, 1);
 });

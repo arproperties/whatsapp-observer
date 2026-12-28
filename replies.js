@@ -443,6 +443,14 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     : `The question was not sent: ${outcome === 'error' ? 'WhatsApp was not connected' : 'AI was turned off'}.`);
   const books = createBooks({ data, log, deliver: (jid, text) => paced(jid, text, { kind: 'ask', onDropped: askDropped(jid) }) });
   const records = createRecords({ data }); // the common way (see common.js)
+  // A record goes to other apps only once it is complete: nothing missing by the group's rules, or marked complete by hand.
+  // Until then the agent asks for what is missing (when asking is on) and the record waits on the Records tab.
+  const ready = (t) => !t.missing || t.state === 'ok';
+  function markRecord(jid, id, action) {
+    const done = records.mark(jid, id, action);
+    if (done && action === 'ok') try { dests.queue(jid, records.byIds(jid, [id]).filter(ready)); } catch (e) { log('destinations:', e.message); }
+    return done;
+  }
   // other apps that receive the transactions (see destinations.js); their progress shows on the journeys as the "Send to" step
   const dests = createDestinations({ data, ai, log, files: mediaFile,
     journey: (ids, s, note) => ids.length && track({ ids }, (j) => { j.steps.deliver = step(s, note); }) });
@@ -579,7 +587,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
         // one unreadable file makes Claude refuse the whole request: read the messages without the files then
         const r = await model.common(input).catch((e) => { if (e.status !== 400 || !input.files.length) throw e; log('records: files refused', jid, e.message); return model.common({ ...input, files: [] }); });
         const done = records.record(jid, r.records, part);
-        if (done.changed.length) dests.queue(jid, records.byIds(jid, done.changed));
+        if (done.changed.length) dests.queue(jid, records.byIds(jid, done.changed).filter(ready)); // only what the agent has completed
         const n = done.added + done.updated, note = n ? `Records: ${n} saved` : 'Nothing to keep';
         const text = r.reply ? noLabel(r.message).replace(/@\d{6,}/g, '').replace(/ {2,}/g, ' ').trim().slice(0, LIMITS.text) : ''; // no phone mentions
         const reason = String(r.reason || '').slice(0, 600), outcome = n ? 'recorded' : 'noreply';
@@ -741,5 +749,5 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     await flush(Math.max(now, Date.now())); // what was queued just now and is already due (no pace)
   }
   const usage = () => { const u = readJSON(F.usage, {}); return u.day === new Date().toISOString().slice(0, 10) ? u.checks : 0; };
-  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, flush, transactions: books.view, markTransaction: books.mark, records: records.view, markRecord: records.mark, destinations: dests };
+  return { journeys: () => ({ list: journeys(), checks: usage(), limit: dailyLimit() }), agents, agentsView, syncAgents, saveAgent, deleteAgent, settings, saveGroup, learn, status: (jid) => readJSON(F.status, {})[jid] || null, onMessage, queueReply, replyStatus, tick, flush, transactions: books.view, markTransaction: books.mark, records: records.view, markRecord, destinations: dests };
 }
