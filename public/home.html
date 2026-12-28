@@ -1329,7 +1329,12 @@ poll(); loadAgents().catch(() => {}).then(loadJourneys);
 const DSTATUS = { sent: 'Sent', failed: 'Failed', retry: 'Will retry', queued: 'Waiting', sending: 'Sending', skipped: 'Not for this app' };
 let dest = { list: [], log: [], groups: [], test: false }, dcur = null;
 async function loadDest() {
-  dest = await (await get('/api/destinations')).json();
+  const r = await (await get('/api/destinations')).json(), was = dest?.log || [];
+  // the list refreshes every few seconds: keep the older ones already shown with "Show older"
+  const last = r.log[r.log.length - 1], have = new Set(r.log.map((x) => x.key));
+  const older = last && r.next && dest?.next !== undefined ? was.filter((x) => !have.has(x.key) && x.at <= last.at) : [];
+  if (older.length) { r.log.push(...older); r.next = dest.next; }
+  dest = r;
   $('opentest').hidden = !dest.test;
   drawDest();
 }
@@ -1345,6 +1350,8 @@ function drawDest() {
     b.onclick = () => editDest(d);
     return b;
   }) : [el('p', { className: 'empty', textContent: 'No destination yet. Add one: Ledgerly, saifsys, any app with an API.' })]));
+  // ...and the ones open stay open
+  openLog = new Set([...$('destlog').querySelectorAll('details[open]')].map((d) => d.dataset.key));
   $('destlog').replaceChildren(...(dest.log.length ? dest.log.map(logRow) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nothing sent yet.' })]));
   $('destmore').hidden = !dest.next;
 }
@@ -1358,8 +1365,10 @@ $('destmore').onclick = async () => {
   } catch { say('destmsg', 'Could not load older ones', true); }
   b.disabled = false; b.textContent = 'Show older';
 };
+let openLog = new Set();
 function logRow(x) {
-    const box = el('details', { className: 'dl' }), sum = el('summary');
+    const box = el('details', { className: 'dl', open: openLog.has(x.key) }), sum = el('summary');
+    box.dataset.key = x.key;
     // a sent one with a warning (not for this app after all, changed there, files missing) must be seen without opening it
     const check = x.status === 'sent' && x.error;
     const label = check ? 'Check it' : x.status === 'skipped' && x.removed ? `Removed #${x.removed}` : DSTATUS[x.status] || x.status;
