@@ -525,7 +525,8 @@
         <label class="h" for="dsample">Sample JSON <span class="muted">· one example of what the endpoint accepts</span></label>
         <textarea class="code" id="dsample" rows="10" spellcheck="false" placeholder='{ "date": "2026-12-23", "party": "ADNOC", "amount": 125.5, "narration": "Fuel top-up" }'></textarea>
         <span class="muted">The AI fills exactly this structure for every transaction. The values are only examples.</span>
-        <label class="h" for="dinstr">Instructions for the AI</label>
+        <label class="h" for="dinstr">Instructions for the AI <span class="muted">(optional)</span></label>
+        <span class="muted">Leave empty to send the agent's records as they are. Use it only for rules about this app.</span>
         <textarea id="dinstr" rows="5" maxlength="4000" placeholder="For example: Only paid expenses. Type is PV. Write the expense account's code. If unsure, set not_confirmed to true and say why in confirm_note."></textarea>
       </section>
       </div>
