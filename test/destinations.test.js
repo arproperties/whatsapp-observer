@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDestinations, schemaOf } from '../destinations.js';
+import { createDestinations, schemaOf, fillPrompt, csvList } from '../destinations.js';
 
 const JID = '123@g.us';
 function setup({ answer = () => ({ status: 200, body: { id: 77 } }), fill = () => ({ send: true, reason: 'expense', payload: { amount: 50, party: 'ADNOC' } }), extra = {}, settleMs = 0 } = {}) {
@@ -229,4 +229,34 @@ test('the log can show one destination only, with counts per destination for the
   assert.deepEqual(d.log({ dest: hr.id }).items.map((x) => x.dest), ['HR']);
   assert.deepEqual(d.log({ dest: dest.id }).items.map((x) => x.dest), ['Books']);
   assert.deepEqual(d.log().counts, { [dest.id]: { n: 1, failed: 0 }, [hr.id]: { n: 1, failed: 1 } });
+});
+
+test('reference lists: saved with the destination, never shown back in full, kept on the next save, given to the AI', async () => {
+  let seen;
+  const { d, dest, tx } = setup({ fill: (i) => { seen = i; return { send: false, reason: 'Cyprain Azih is not in Employees', payload: { amount: null, party: null } }; } });
+  const csv = '﻿employee_code,full_name\r\nE001,Kevin Paul\r\nE002,Shahid Khan\r\n\r\n';
+  const saved = d.save({ ...dest, refs: [{ name: 'Employees', text: csv }] });
+  assert.deepEqual([saved.refs[0].name, saved.refs[0].rows, saved.refs[0].columns, saved.refs[0].text], ['Employees', 2, ['employee_code', 'full_name'], undefined]);
+  // the page sends a kept list back by id only (renamed here): the text stays
+  const again = d.save({ ...dest, refs: [{ id: saved.refs[0].id, name: 'Staff' }] });
+  assert.equal(again.refs[0].name, 'Staff');
+  d.queue(JID, [tx]); await d.tick();
+  assert.deepEqual(seen.refs, [{ name: 'Staff', text: 'employee_code,full_name\nE001,Kevin Paul\nE002,Shahid Khan' }]);
+  // not on the list: "Not for this app", nothing sent
+  const [x] = d.log().items;
+  assert.deepEqual([x.status, x.reason], ['skipped', 'Cyprain Azih is not in Employees']);
+  // removed when the page leaves it out
+  assert.deepEqual(d.save({ ...dest, refs: [] }).refs, []);
+  // a kept list that no longer exists, an empty file, a binary file, too many rows: refused
+  assert.throws(() => d.save({ ...dest, refs: [{ id: 'gone', name: 'X' }] }), /was not uploaded/);
+  assert.throws(() => csvList('\n \n'), /is empty/);
+  assert.throws(() => csvList('a,b\n\u0001\u0002'), /not a CSV/);
+  assert.throws(() => csvList('name\n' + 'x\n'.repeat(2001)), /2001 rows/);
+});
+
+test('the AI gets the lists in its instructions only when there are some', () => {
+  const p = fillPrompt({ name: 'HR', instructions: 'Only people in Employees.', refs: [{ name: 'Employees', text: 'code,name\nE1,Kevin Paul' }] });
+  assert.match(p, /<list name="Employees">\ncode,name\nE1,Kevin Paul\n<\/list>/);
+  assert.match(p, /set send to false/);
+  assert.doesNotMatch(fillPrompt({ name: 'HR', instructions: '' }), /<list/);
 });

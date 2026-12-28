@@ -115,6 +115,8 @@ Send `X-Api-Token: <token>` (or `Authorization: Bearer <token>`).
 
 Transactions read from a group can go to other apps automatically, with no approval step. Click **Send to apps** and add a destination in three steps: any name, the endpoint (method and URL), a key (sent as `Authorization: Bearer` or an own header; never shown back on the page), the groups that feed it, one **sample JSON** of what the endpoint accepts, plain-language **instructions** for the AI (it writes names and codes, never the app's own ids: the app matches them) and how **files** go (none, with the data as a multipart form, or after the record to its own address with `{{id}}`).
 
+**Reference lists** (up to 5 CSV files per destination, 2,000 rows each, for example your employees with code and full name) go to the AI with the instructions. Say in the instructions how to use them, such as "only people in Employees; write the full name exactly as listed". A record that is not on the list then shows as *Not for this app* with the reason, instead of failing at the app. Keep only the columns needed: the whole list is read for every record. The page shows a list's rows and columns, never its contents; upload a new file to replace it.
+
 For each new or changed transaction the AI fills exactly the sample's structure, reading the transaction, its messages and its files (invoice, bank slip), or decides it does not belong in that app and says why. Then plain code sends it:
 
 - a new record waits 5 minutes after the transaction's last message before it is sent, so the bank slip or "paid by" message that follows a photo is read first (it matters when two apps share a group, such as one Ledgerly company each);

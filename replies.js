@@ -132,7 +132,9 @@ ${about(input)}`,
       const res = await api.beta.messages.create({
         model, max_tokens: 16000, output_config: { effort: 'medium', format: schema },
         betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-        system: fillPrompt(input), messages: [{ role: 'user', content: fillContent(input) }],
+        // with reference lists the prompt is long and the same for every record of that destination: cached
+        system: input.refs?.length ? [{ type: 'text', text: fillPrompt(input), cache_control: { type: 'ephemeral' } }] : fillPrompt(input),
+        messages: [{ role: 'user', content: fillContent(input) }],
       });
       return parsed(res);
     },

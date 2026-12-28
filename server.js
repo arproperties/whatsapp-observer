@@ -620,7 +620,7 @@ const server = http.createServer(async (req, res) => {
           if (!WA_OFF) throw new UserError('Test messages work only when WhatsApp is off (test mode)');
           return json(res, 200, testMessage(await readJson(req, 16e6)));
         }
-        const b = await readJson(req);
+        const b = await readJson(req, dest === 'destinations' ? 2e6 : 1e5); // a destination can bring its reference lists (CSV)
         if (dest === 'destinations') return json(res, 200, D.save(b));
         if (dest === 'destinations/delete') { D.remove(String(b.id || '')); return json(res, 200, { ok: true }); }
         if (dest === 'destinations/check') return json(res, 200, { results: await D.check(String(b.id || '')) });

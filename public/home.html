@@ -528,6 +528,12 @@
         <label class="h" for="dinstr">Instructions for the AI</label>
         <textarea id="dinstr" rows="5" maxlength="4000" placeholder="For example: Only paid expenses. Type is PV. Write the expense account's code. If unsure, set not_confirmed to true and say why in confirm_note."></textarea>
       </section>
+      <section class="panel">
+        <label class="h">Reference lists <span class="muted">· CSV files the AI checks against, e.g. your employees</span></label>
+        <div class="dlist" id="drefs"></div>
+        <div class="line"><button class="btn small" id="drefadd" type="button">+ Add a CSV list</button><input type="file" id="dreffile" accept=".csv,text/csv,text/plain" hidden></div>
+        <span class="muted">Say in the instructions how to use it, for example: Only people in Employees; anyone else is not for this app. Write the full name exactly as in Employees.</span>
+      </section>
       </div>
       <div class="dstep" data-step="3" hidden>
       <section class="panel">
@@ -1424,6 +1430,7 @@ function editDest(d) {
   $('dauth').value = d?.auth.type || 'bearer'; $('dheader').value = d?.auth.header || 'X-Api-Key'; $('dsecret').value = '';
   $('dsecrethint').textContent = d?.auth.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : '';
   $('dsample').value = d?.sample || ''; $('dinstr').value = d?.instructions || '';
+  drefs = (d?.refs || []).map((r) => ({ ...r })); drawRefs();
   (document.querySelector(`input[name=dfiles][value=${d?.files || 'none'}]`)).checked = true;
   $('dfilesurl').value = d?.filesUrl || ''; $('dfilesfield').value = d?.filesField || 'files'; $('didpath').value = d?.idPath || 'id'; $('dupdate').value = d?.updateUrl || '';
   $('don').checked = !!d?.on; $('don').onchange();
@@ -1433,6 +1440,31 @@ function editDest(d) {
   showAuth(); showFiles(); destStep(1);
   setTimeout(() => $('dname').focus(), 30);
 }
+// Reference lists: CSV files given to the AI with the instructions. A new or replaced one carries its text until saved.
+let drefs = [], refPick = null;
+const csvRows = (t) => Math.max(0, t.split(/\r?\n/).filter((l) => l.trim()).length - 1);
+function drawRefs() {
+  $('drefs').replaceChildren(...drefs.map((r, i) => {
+    const name = el('input', { className: 'field', value: r.name, maxLength: 60, style: 'flex:0 1 200px', ariaLabel: 'List name' });
+    name.oninput = () => { r.name = name.value; };
+    const btn = (label, fn) => { const b = el('button', { type: 'button', className: 'btn small', textContent: label }); b.onclick = fn; return b; };
+    const meta = `${r.rows} rows${r.columns?.length ? ' · ' + r.columns.join(', ') : ''}${r.text != null ? ' · not saved yet' : ''}`;
+    return el('div', { className: 'line' }, [name, el('span', { className: 'muted', style: 'flex:1;min-width:120px', textContent: meta }),
+      btn('Replace', () => { refPick = r; $('dreffile').click(); }), btn('Remove', () => { drefs.splice(i, 1); drawRefs(); })]);
+  }));
+  $('drefadd').hidden = drefs.length >= 5;
+}
+$('drefadd').onclick = () => { refPick = null; $('dreffile').click(); };
+$('dreffile').onchange = async () => {
+  const f = $('dreffile').files[0]; $('dreffile').value = '';
+  if (!f) return;
+  if (f.size > 300000) return say('dstatus', `${f.name} is too big (at most 300 KB). Keep only the columns the AI needs.`, true);
+  const text = await f.text();
+  const r = refPick || { name: f.name.replace(/\.(csv|txt)$/i, '') };
+  Object.assign(r, { text, rows: csvRows(text), columns: (text.split(/\r?\n/)[0] || '').replace(/^\uFEFF/, '').split(/[,;\t]/).map((c) => c.trim().replace(/^"|"$/g, '')).filter(Boolean) });
+  if (!refPick) drefs.push(r);
+  drawRefs(); say('dstatus', 'Save to keep the list.');
+};
 // The form is shown in three steps: 1 Connect, 2 What to send, 3 Files.
 let dstepNow = 1;
 const DSTEP_NEED = { 1: ['dname', 'durl'], 2: ['dsample'], 3: [] };
@@ -1468,8 +1500,9 @@ const destBody = () => ({
   sample: $('dsample').value, instructions: $('dinstr').value,
   files: filesMode(), filesUrl: $('dfilesurl').value, filesField: $('dfilesfield').value, idPath: $('didpath').value, updateUrl: $('dupdate').value,
   groups: [...$('dgroups').querySelectorAll('input:checked')].map((c) => c.value),
+  refs: drefs.map((r) => (r.text != null ? { name: r.name, text: r.text } : { id: r.id, name: r.name })),
 });
-async function saveDest() { if (!destStepOk(1) || !destStepOk(2)) throw new Error('Fill in the marked box first.'); const d = await post('/api/destinations', destBody()); dcur = d; $('dsecret').value = ''; $('dsecrethint').textContent = d.auth.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : ''; $('ddelete').hidden = false; return d; }
+async function saveDest() { if (!destStepOk(1) || !destStepOk(2)) throw new Error('Fill in the marked box first.'); const d = await post('/api/destinations', destBody()); dcur = d; drefs = d.refs.map((r) => ({ ...r })); drawRefs(); $('dsecret').value = ''; $('dsecrethint').textContent = d.auth.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : ''; $('ddelete').hidden = false; return d; }
 $('destform').onsubmit = async (e) => {
   e.preventDefault();
   if (dstepNow < 3 && !dcur) { $('dnext').onclick(); return; }
