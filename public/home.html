@@ -362,6 +362,7 @@
   <span class="pill" id="pill"><i></i><span id="pilltext">Checking…</span></span>
   <span class="pill mono" id="usage" title="AI checks used today, all groups together">AI checks –</span>
   <button class="btn" id="opendest" type="button">Send to apps</button>
+  <button class="btn" id="openmcp" type="button">App tools</button>
   <button class="btn primary" id="opentest" type="button" hidden>Test message</button>
   <button class="btn" id="openlink" type="button">WhatsApp link</button>
   <a class="signout" href="/logout">Sign out</a>
@@ -565,6 +566,46 @@
         <span class="muted" id="dstatus" role="status"></span>
       </div>
       <div class="dl" id="dresult" hidden><pre id="dresulttx"></pre></div>
+    </form>
+  </div>
+</aside>
+
+<aside class="sheet" id="mcpsheet" aria-labelledby="mcptitle" aria-hidden="true">
+  <div class="sheethead"><h2 id="mcptitle">App tools (MCP)</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="sheetbody">
+    <div id="mcplistbox" style="display:flex;flex-direction:column;gap:14px">
+      <p class="muted" style="margin:0">Apps with an MCP server give the group's agent tools, for example to look up a PO or approve it. The agent uses them as its persona and the group's rules say, and can reply with the result. A change with the same details is never made twice. Send to apps stays as it is.</p>
+      <div class="line"><button class="btn small primary" id="mcpnew" type="button">+ New connector</button><span class="muted" id="mcpmsg" role="status"></span></div>
+      <div class="dlist" id="mcplist"></div>
+      <span class="label" style="margin-top:8px">Tool calls</span>
+      <div class="dlist" id="mcplog"></div>
+    </div>
+    <form id="mcpform" style="display:none;flex-direction:column;gap:14px" autocomplete="off" novalidate>
+      <div class="line"><button class="btn small" id="mcpback" type="button">← All connectors</button><span class="muted" id="mcpformtitle" style="flex:1"></span>
+        <label class="switch"><input type="checkbox" id="mon" role="switch"> <span id="monlabel">Off</span></label></div>
+      <section class="panel">
+        <div class="grid2">
+          <label for="mname">Name</label><input class="field" id="mname" maxlength="40" placeholder="e.g. Procurement" required>
+          <label for="murl">MCP address</label><input class="field code" id="murl" placeholder="https://procurement-app.com/mcp" required>
+          <label for="msecret">Key</label><div class="line" style="flex-wrap:nowrap"><input class="field code" id="mheader" placeholder="X-Api-Key" style="width:140px" aria-label="Header name"><input class="field code" id="msecret" type="password" placeholder="Paste the key"></div>
+        </div>
+        <span class="muted" id="msecrethint"></span>
+      </section>
+      <section class="panel">
+        <label class="h">Which groups can use it</label>
+        <div class="glinks" id="mgroups"></div>
+        <span class="muted">Tell the agent when to use it in the group's rules, e.g. "Only Ihtisham and Francis may approve a PO. Approve only when one of them replies to the PO's message with approved."</span>
+      </section>
+      <section class="panel">
+        <label class="h">Tools <span class="muted">· press Check connection to read them from the app</span></label>
+        <div id="mtools" style="display:flex;flex-direction:column;gap:6px"></div>
+      </section>
+      <div class="line dnav">
+        <button class="btn primary" id="msave">Save</button>
+        <button class="btn small" id="mcheck" type="button">Check connection</button>
+        <button class="btn small danger" id="mdelete" type="button">Delete</button>
+        <span class="muted" id="mstatus" role="status"></span>
+      </div>
     </form>
   </div>
 </aside>
@@ -1545,6 +1586,79 @@ $('ddelete').onclick = async () => {
   try { await post('/api/destinations/delete', { id: dcur.id }); showDestList(); loadDest(); } catch (err) { say('dstatus', err.message, true); }
 };
 setInterval(() => { if ($('destsheet').classList.contains('open') && !dcur && $('destform').style.display === 'none') loadDest().catch(() => {}); }, 5000);
+
+// ---------------- App tools: MCP connectors ----------------
+let mcp = { list: [], log: [], groups: [] }, mcur = null;
+async function loadMcp() { mcp = await (await get('/api/mcp')).json(); drawMcp(); }
+$('openmcp').onclick = () => { openSheet('mcpsheet'); showMcpList(); loadMcp().catch(() => say('mcpmsg', 'Could not load', true)); };
+function showMcpList() { $('mcplistbox').style.display = 'flex'; $('mcpform').style.display = 'none'; mcur = null; }
+function drawMcp() {
+  const names = new Map(mcp.groups.map((g) => [g.jid, g.group]));
+  $('mcplist').replaceChildren(...(mcp.list.length ? mcp.list.map((c) => {
+    const b = el('button', { type: 'button', className: 'drow' });
+    const n = c.tools.length - c.tools.filter((t) => c.off.includes(t.name)).length;
+    b.append(avatar(c.name), el('b', { textContent: c.name }), el('small', { textContent: `${c.url} · ${c.tools.length ? `${n} tool${n === 1 ? '' : 's'}` : 'not checked yet'} · ${c.groups.map((j) => names.get(j) || j).join(', ') || 'no group yet'}` }),
+      el('span', { className: 'tag st ' + (c.on ? 'on' : ''), textContent: c.on ? 'On' : 'Off' }));
+    b.onclick = () => editMcp(c);
+    return b;
+  }) : [el('p', { className: 'empty', textContent: 'No connector yet. Add an app that has an MCP server.' })]));
+  $('mcplog').replaceChildren(...(mcp.log.length ? mcp.log.map((x) => {
+    const d = el('details', { className: 'dl' });
+    const state = x.repeat ? 'Not repeated' : x.ok ? 'Done' : x.unsure ? 'Not sure it arrived' : 'Failed';
+    d.append(el('summary', { textContent: `${new Date(x.at).toLocaleString()} · ${x.group || ''} · ${x.connector}: ${x.tool} · ${state}` }),
+      el('pre', { textContent: `Sent: ${x.input}\n\nAnswer: ${x.result}` }));
+    return d;
+  }) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'No tool calls yet.' })]));
+}
+$('mon').onchange = () => { $('monlabel').textContent = $('mon').checked ? 'On · the agent can use it' : 'Off'; };
+function drawTools(c) {
+  const off = new Set(c?.off || []);
+  $('mtools').replaceChildren(...(c?.tools?.length ? c.tools.map((t) => {
+    const box = el('input', { type: 'checkbox', value: t.name, checked: !off.has(t.name) });
+    return el('label', { className: 'check' }, [box, ' ', el('b', { textContent: t.name }), el('span', { className: 'muted', textContent: ` ${t.readOnly ? '· reads only' : '· changes data'}${t.description ? ' · ' + t.description.slice(0, 140) : ''}` })]);
+  }) : [el('span', { className: 'muted', textContent: 'No tools read yet.' })]));
+}
+function editMcp(c) {
+  mcur = c || null;
+  $('mcplistbox').style.display = 'none'; $('mcpform').style.display = 'flex';
+  $('mcpformtitle').textContent = c ? 'Edit connector' : 'New connector';
+  $('mname').value = c?.name || ''; $('murl').value = c?.url || ''; $('mheader').value = c?.header || 'X-Api-Key'; $('msecret').value = '';
+  $('msecrethint').textContent = c?.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : '';
+  $('mon').checked = !!c?.on; $('mon').onchange();
+  const on = new Set(c?.groups || []);
+  $('mgroups').replaceChildren(...mcp.groups.map((g) => { const x = el('input', { type: 'checkbox', value: g.jid, checked: on.has(g.jid) }); return el('label', { className: 'check' }, [x, ' ' + g.group]); }));
+  drawTools(c); $('mdelete').hidden = !c; say('mstatus', '');
+  setTimeout(() => $('mname').focus(), 30);
+}
+$('mcpnew').onclick = () => editMcp(null);
+$('mcpback').onclick = () => { showMcpList(); loadMcp(); };
+const mcpBody = () => ({
+  id: mcur?.id, name: $('mname').value, on: $('mon').checked, url: $('murl').value, header: $('mheader').value, secret: $('msecret').value,
+  groups: [...$('mgroups').querySelectorAll('input:checked')].map((x) => x.value),
+  off: mcur?.tools?.length ? [...$('mtools').querySelectorAll('input:not(:checked)')].map((x) => x.value) : mcur?.off,
+});
+async function saveMcp() {
+  for (const id of ['mname', 'murl']) { const f = $(id); if (!f.value.trim()) { f.setCustomValidity('Please fill this in.'); f.reportValidity(); f.oninput = () => f.setCustomValidity(''); throw new Error('Fill in the marked box first.'); } }
+  const c = await post('/api/mcp', mcpBody()); mcur = c; $('msecret').value = '';
+  $('msecrethint').textContent = c.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : ''; $('mdelete').hidden = false; return c;
+}
+$('mcpform').onsubmit = async (e) => {
+  e.preventDefault();
+  try { const c = await saveMcp(); say('mstatus', !c.tools.length ? 'Saved. Press Check connection to read the tools.' : c.on ? 'Saved. The agent can use it in the chosen groups.' : 'Saved. Turn it on so the agent can use it.'); }
+  catch (err) { say('mstatus', err.message, true); }
+};
+$('mcheck').onclick = async () => {
+  try { const c = await saveMcp(); say('mstatus', 'Connecting…');
+    const { tools } = await post('/api/mcp/check', { id: c.id });
+    mcur = { ...c, tools }; drawTools(mcur);
+    say('mstatus', tools.length ? `Connected. ${tools.length} tool${tools.length === 1 ? '' : 's'} found. Untick any the agent should not use, then Save.` : 'Connected, but the app has no tools.');
+  } catch (err) { say('mstatus', err.message, true); }
+};
+$('mdelete').onclick = async () => {
+  if (!mcur || !confirm(`Delete "${mcur.name}"? The agent stops using its tools. Nothing changes in the app.`)) return;
+  try { await post('/api/mcp/delete', { id: mcur.id }); showMcpList(); loadMcp(); } catch (err) { say('mstatus', err.message, true); }
+};
+setInterval(() => { if ($('mcpsheet').classList.contains('open') && !mcur && $('mcpform').style.display === 'none') loadMcp().catch(() => {}); }, 5000);
 
 // ---------------- test messages (only while WhatsApp is off) ----------------
 $('opentest').onclick = () => {

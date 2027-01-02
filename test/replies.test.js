@@ -519,3 +519,18 @@ test('two flushes at once send a due message once', async () => {
   done(); await Promise.all(both);
   assert.deepEqual(sent, [[J, 'Hello']]);
 });
+
+test('a group linked to an MCP connector gives its agent the tools; other groups get none', async () => {
+  const { r, calls, data } = setup({ reply: (input) => { input.tools?.used.push({ name: 'procurement__get_po', ok: true }); return { reply: true, message: 'PO-245 is waiting', reason: 'looked it up' }; } });
+  const c = r.connectors.save({ name: 'Procurement', on: true, url: 'https://app.test/mcp', header: 'X-Key', secret: 'k', groups: [J] });
+  const list = JSON.parse(fs.readFileSync(path.join(data, 'mcp.json'), 'utf8'));
+  list[0].tools = [{ name: 'get_po', description: 'Read a PO', inputSchema: { type: 'object', properties: {} }, readOnly: true }];
+  fs.writeFileSync(path.join(data, 'mcp.json'), JSON.stringify(list));
+  r.onMessage(J, msg()); await r.tick(later());
+  assert.deepEqual(calls.replyInput.tools.list.map((t) => t.name), ['procurement__get_po']);
+  assert.match(r.journeys().list.at(-1).reason, /App tools: procurement__get_po/);
+  r.connectors.save({ ...r.connectors.list()[0], secret: '', groups: [] });
+  r.onMessage(J, msg()); await r.tick(later());
+  assert.equal(calls.replyInput.tools, null);
+  assert.ok(c.id);
+});

@@ -20,6 +20,7 @@ import QRCode from 'qrcode';
 import { CSV_HEADER, safeName, csvLine, groupFolder, writeAtomic, writeMedia, findMessage, setMediaFile, tidyGroups, loginLimiter, parseCsv } from './lib.js';
 import { createReplies, claude, UserError } from './replies.js';
 import { DestError } from './destinations.js';
+import { McpError } from './mcp.js';
 import { buildContext, askJarvis, dailyCounter, parseOpen, JARVIS_MAX_QUESTION } from './jarvis.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -635,6 +636,28 @@ const server = http.createServer(async (req, res) => {
         }
       } catch (e) {
         if (e instanceof UserError || e instanceof DestError) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
+
+    // MCP connectors (apps that give the agent tools): signed-in users only
+    const mcp = /^\/api\/(mcp|mcp\/delete|mcp\/check)$/.exec(url.pathname)?.[1];
+    if (mcp) {
+      if (!loggedIn) return json(res, 401, { error: 'Sign in first' });
+      const M = replies.connectors;
+      try {
+        if (req.method === 'GET' && mcp === 'mcp') {
+          const names = readJSON(NAMES_FILE) || {};
+          return json(res, 200, { list: M.list(), log: M.log({ limit: 50, connector: url.searchParams.get('connector') || '' }),
+            groups: Object.entries(names).map(([jid, n]) => ({ jid, group: groupFolder(jid, n) })).sort((a, b) => a.group.localeCompare(b.group)) });
+        }
+        if (req.method !== 'POST' || req.headers['x-wa-action'] !== '1') return json(res, 405, { error: 'Use POST' });
+        const b = await readJson(req);
+        if (mcp === 'mcp') return json(res, 200, M.save(b));
+        if (mcp === 'mcp/delete') { M.remove(String(b.id || '')); return json(res, 200, { ok: true }); }
+        if (mcp === 'mcp/check') return json(res, 200, { tools: await M.check(String(b.id || '')) });
+      } catch (e) {
+        if (e instanceof UserError || e instanceof McpError) return json(res, 400, { error: e.message });
         throw e;
       }
     }

@@ -27,7 +27,7 @@ const arr = (items) => ({ type: 'array', items });
 export const COMMON = { type: 'json_schema', schema: obj({ reply: { type: 'boolean' }, message: text, reason: text,
   records: arr(obj({ id: text, summary: text, details: arr(obj({ name: text, value: text })), missing: text, duplicate_of: text, messages: arr(text) })) }) };
 
-export const commonPrompt = ({ agent, rules, group, destinations }) => `You are an AI agent in a WhatsApp group. Your persona and the group's rules, set by the group's manager, are below; where the group's rules differ from anything else here, they win. Read the new messages with their files and decide two things: which records they add or change, and whether to reply.
+export const commonPrompt = ({ agent, rules, group, destinations, tools }) => `You are an AI agent in a WhatsApp group. Your persona and the group's rules, set by the group's manager, are below; where the group's rules differ from anything else here, they win. Read the new messages with their files and decide two things: which records they add or change, and whether to reply.
 
 Records
 - Keep a record only when the group's rules ask for it, or a destination is listed below (another app the records are sent to). Otherwise return an empty list. Most talk adds nothing.
@@ -45,7 +45,7 @@ Reply
 - Reply only when your persona or the rules call for it. Otherwise set reply to false and leave message empty.
 - Never reply to small talk, and never answer what a person already answered.
 - Don't ask for missing details in the reply: that is done separately.
-- A reply is one short WhatsApp message in plain text, in the language of the person you answer. Use only what is in the chat, your persona and the rules; don't invent facts or say you did something. No signature, no @numbers, and don't say you are an AI.
+- A reply is one short WhatsApp message in plain text, in the language of the person you answer. Use only what is in the chat, your persona and the rules; don't invent facts${tools ? ", and say you did something only when a tool's answer shows it" : ' or say you did something'}. No signature, no @numbers, and don't say you are an AI.
 - Put a short reason for your decision in reason; only the manager sees it.
 
 <agent_name>${agent.name}</agent_name>

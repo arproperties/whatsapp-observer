@@ -13,6 +13,7 @@ Live: https://wa.saifholdinggroup.com (Hostinger Node.js hosting, runs 24/7).
 | `books.js` | Transactions: what the AI is told, the list per group, what counts as missing, and the question to the group |
 | `common.js` | The common way: what the AI is told, the record list per group, and the question to the group |
 | `jarvis.js` | Jarvis on the dashboard: answers spoken questions from the groups' messages, agents and open items. Answers only, sends nothing |
+| `mcp.js` | App tools: MCP connectors (e.g. the procurement app). WA Observer is the MCP client: it reads each app's tools, gives them to the agent of the linked groups, and makes and logs every call |
 | `destinations.js` | Send to apps: other apps (Ledgerly, saifsys, ...) that receive the transactions, set up on the page; the AI fills each app's own JSON structure, plain code sends it once, retries and logs it |
 | `lib.js` | File helpers: CSVs, attachments, group folders, sign-in limits |
 | `test/` | Tests: `npm test` (no WhatsApp needed) |
@@ -62,6 +63,7 @@ Never commit real values.
 - `journeys.json`: what happened to each recent group message (steps, outcome, the AI's reason), for the live page. Last 400, at most 3 days
 - `transactions.json`, `transactions-asked.json`: transactions found per group (newest 1000), and when the group was last asked for details
 - `records.json`, `records-asked.json`: the same for groups on the common way
+- `mcp.json`, `mcp-calls.json`: App tools connectors (with their keys and the tools read from each app), and the last 500 tool calls
 - `ai-queue/`, `ai-status.json`, `ai-usage.json`, `outbox/`: messages waiting for the AI, its last result per group, today's count, typed replies
 - `.groups.json`: WhatsApp group numbers and names
 - `pending-media/`: attachments that failed to download; tried again for about a day and a half
@@ -131,13 +133,25 @@ For each new or changed transaction the AI fills exactly the sample's structure,
 
 The page shows every delivery with what was sent and what came back, **Check connection**, and **Preview** (what the AI would send for the latest transaction, without sending). App-specific rules, such as amounts in fils or a note's length limit, go in the instructions, not the code.
 
+## App tools (MCP)
+
+Apps with an MCP server (Model Context Protocol, the standard way for an AI to use an app) give the group's agent tools, for example `get_po` and `approve_po` in the procurement app. This is separate from Send to apps, which stays as it is.
+
+Click **App tools**, then **New connector**: a name, the app's **MCP address** (Streamable HTTP), the **header** its key goes in (e.g. `X-Api-Key`) and the **key** (never shown back), and the groups that can use it. **Check connection** reads the app's tools; untick any the agent should not use, then turn it **on**.
+
+In a linked group the agent gets these tools in every AI call (plain replies and the common way). It looks things up before it answers, and uses a tool that changes data only when the messages clearly ask for it and the group's rules allow it for that person, so write who may do what in the rules (e.g. "Only Ihtisham and Francis may approve a PO"). It says something was done only when the app's answer shows it. Safeguards in plain code:
+
+- a tool the app does not mark read-only (`readOnlyHint`) is never called twice with the same input within a day: the agent gets the earlier answer instead;
+- when such a call gets no answer, it is not known whether it was done: it is never tried again by itself, and the agent tells the group to check the app;
+- at most 6 rounds of tool calls per AI call; every call is logged on the page with what was sent and what came back.
+
 ## Test mode
 
 With `NO_WHATSAPP=1` the pipeline still runs: a **Test message** button sends a typed message, with an optional photo or PDF, through it as if posted in the group. Replies are only saved in the chat on the page, never sent to WhatsApp. The test route is refused when WhatsApp is on.
 
 ## Deploy to Hostinger
 
-1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `common.js`, `destinations.js`, `jarvis.js`, `package.json`, `package-lock.json` and `public/`. Every `.js` file at the top must be in it: a missing one stops the app from starting.
+1. Zip `server.js`, `lib.js`, `replies.js`, `books.js`, `common.js`, `destinations.js`, `mcp.js`, `jarvis.js`, `package.json`, `package-lock.json` and `public/`. Every `.js` file at the top must be in it: a missing one stops the app from starting.
 2. Upload the zip to the site's `public_html`.
 3. Start a Node.js build: Node 22, app type **other**, entry file **server.js**, npm, no build script.
 4. Delete the zip.
