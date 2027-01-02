@@ -310,14 +310,6 @@
   .dsteps button.now { color: #fff; border-color: transparent; background: linear-gradient(135deg, rgba(167,139,250,.35), rgba(244,114,182,.3)); }
   .dsteps button.now i { background: linear-gradient(135deg, var(--p1), var(--p2)); color: #fff; }
   .dstep { display: flex; flex-direction: column; gap: 14px; } .dstep[hidden] { display: none; }
-  #dgroups { gap: 8px; max-height: 220px; }
-  #dgroups .check { position: relative; padding: 8px 14px 8px 12px; border-radius: 999px; border: 1px solid var(--stroke-2); background: rgba(255,255,255,.03); color: #c9c5e8; cursor: pointer; user-select: none; transition: background .15s, border-color .15s; }
-  #dgroups .check:hover { border-color: rgba(167,139,250,.5); }
-  #dgroups .check input { appearance: none; width: 18px; height: 18px; margin: 0; border-radius: 50%; border: 1.5px solid var(--mute); display: grid; place-items: center; flex: none; cursor: pointer; }
-  #dgroups .check input:checked { border: 0; background: linear-gradient(135deg, var(--p1), var(--p2)); }
-  #dgroups .check input:checked::after { content: "✓"; color: #fff; font-size: 11px; font-weight: 700; }
-  #dgroups .check:has(input:checked) { color: #fff; border-color: rgba(167,139,250,.6); background: rgba(167,139,250,.16); }
-  #dgroups .check:has(input:focus-visible) { outline: 2px solid var(--p1); outline-offset: 2px; }
   .dopts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .dopt { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--stroke-2); background: rgba(255,255,255,.03); cursor: pointer; transition: background .15s, border-color .15s; }
   .dopt:hover { border-color: rgba(167,139,250,.5); }
@@ -330,7 +322,33 @@
   @media (max-width: 600px) { .dopts { grid-template-columns: 1fr; } }
   .dnav { border-top: 1px solid var(--stroke); padding-top: 14px; }
   @media (max-width: 600px) { .dsteps button { font-size: 12px; padding: 8px; gap: 6px; } }
-  .glinks { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 140px; overflow-y: auto; padding: 6px 2px; }
+  /* group picker (Send to apps, App tools): search, the chosen ones as chips, a short list to tick */
+  .gpick { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; }
+  .gpick-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .gpick-top .field { flex: 1 1 180px; min-width: 0; }
+  .gpick-count { font-size: 12.5px; color: var(--mute); white-space: nowrap; }
+  .gpick-count b { color: #ddd6fe; font-weight: 600; }
+  .gpick-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; align-items: center; min-width: 0; }
+  .gpick-chips .muted { font-size: 12.5px; }
+  .gchip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 4px 4px 11px; border-radius: 999px; font-size: 12.5px; color: #fff;
+    background: rgba(167,139,250,.18); border: 1px solid rgba(167,139,250,.45); }
+  .gchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gchip button { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 0; background: rgba(255,255,255,.1); color: #ddd6fe; font-size: 13px; line-height: 1; cursor: pointer; }
+  .gchip button:hover { background: rgba(244,114,182,.35); color: #fff; }
+  .gpick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 6px; max-height: 264px; overflow-y: auto; padding: 2px; border-radius: 14px; }
+  .gopt { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 10px; border-radius: 12px; border: 1px solid var(--stroke); background: rgba(255,255,255,.025);
+    color: #c9c5e8; font-size: 13px; cursor: pointer; user-select: none; transition: background .15s, border-color .15s; }
+  .gopt:hover { border-color: rgba(167,139,250,.45); background: rgba(255,255,255,.05); }
+  .gopt input { position: absolute; opacity: 0; pointer-events: none; }
+  .gopt .av { width: 28px; height: 28px; border-radius: 9px; font-size: 10.5px; box-shadow: none; }
+  .gopt span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gopt i { font-style: normal; flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--mute); display: grid; place-items: center; font-size: 11px; font-weight: 700; color: transparent; }
+  .gopt:has(input:checked) { color: #fff; border-color: rgba(167,139,250,.6); background: rgba(167,139,250,.14); }
+  .gopt:has(input:checked) i { border: 0; color: #fff; background: linear-gradient(135deg, var(--p1), var(--p2)); }
+  .gopt:has(input:focus-visible) { outline: 2px solid var(--p1); outline-offset: 2px; }
+  .gopt[hidden] { display: none; }
+  .gpick-none { grid-column: 1 / -1; margin: 6px 2px; font-size: 12.5px; color: var(--mute); }
+  @media (max-width: 600px) { .gpick-list { grid-template-columns: minmax(0, 1fr); max-height: 300px; } }
   .dl { border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); padding: 10px 13px; }
   .dl summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; list-style: none; cursor: pointer; color: var(--txt); font-size: 13.5px; }
   .dl summary::-webkit-details-marker { display: none; }
@@ -525,7 +543,7 @@
       <div class="dstep" data-step="2" hidden>
       <section class="panel">
         <label class="h">Which groups feed it</label>
-        <div class="glinks" id="dgroups"></div>
+        <div class="gpick" id="dgroups"></div>
       </section>
       <section class="panel">
         <label class="h" for="dsample">Sample JSON <span class="muted">· one example of what the endpoint accepts</span></label>
@@ -593,7 +611,7 @@
       </section>
       <section class="panel">
         <label class="h">Which groups can use it</label>
-        <div class="glinks" id="mgroups"></div>
+        <div class="gpick" id="mgroups"></div>
         <span class="muted">Tell the agent when to use it in the group's rules, e.g. "Only Ihtisham and Francis may approve a PO. Approve only when one of them replies to the PO's message with approved."</span>
       </section>
       <section class="panel">
@@ -1518,7 +1536,7 @@ function editDest(d) {
   $('dfilesurl').value = d?.filesUrl || ''; $('dfilesfield').value = d?.filesField || 'files'; $('didpath').value = d?.idPath || 'id'; $('dupdate').value = d?.updateUrl || '';
   $('don').checked = !!d?.on; $('don').onchange();
   const on = new Set(d?.groups || []);
-  $('dgroups').replaceChildren(...dest.groups.map((g) => { const c = el('input', { type: 'checkbox', value: g.jid, checked: on.has(g.jid) }); return el('label', { className: 'check' }, [c, ' ' + g.group]); }));
+  groupPicker($('dgroups'), dest.groups, on);
   $('ddelete').hidden = !d; $('dresult').hidden = true; say('dstatus', '');
   showAuth(); showFiles(); destStep(1);
   setTimeout(() => $('dname').focus(), 30);
@@ -1587,6 +1605,41 @@ $('ddelete').onclick = async () => {
 };
 setInterval(() => { if ($('destsheet').classList.contains('open') && !dcur && $('destform').style.display === 'none') loadDest().catch(() => {}); }, 5000);
 
+// ---------------- group picker ----------------
+// Search, the chosen groups as chips (× takes one off), and a short list to tick. The ticked boxes stay real
+// checkboxes inside box, so a form reads them with box.querySelectorAll('input:checked').
+function groupPicker(box, groups, chosen) {
+  const search = el('input', { className: 'field', type: 'search', placeholder: `Search ${groups.length} groups…`, ariaLabel: 'Search groups' });
+  const count = el('span', { className: 'gpick-count' }), chips = el('div', { className: 'gpick-chips', ariaLive: 'polite' });
+  const none = el('p', { className: 'gpick-none', hidden: true });
+  const rows = groups.map((g) => {
+    const tick = el('input', { type: 'checkbox', value: g.jid, checked: chosen.has(g.jid) });
+    const row = el('label', { className: 'gopt', title: g.group }, [tick, avatar(g.group), el('span', { textContent: g.group }), el('i', { textContent: '✓', ariaHidden: 'true' })]);
+    tick.onchange = draw;
+    return { g, box: tick, row };
+  });
+  function draw() {
+    const on = rows.filter((r) => r.box.checked);
+    count.replaceChildren(el('b', { textContent: String(on.length) }), ` of ${groups.length} chosen`);
+    chips.replaceChildren(...(on.length ? on.map((r) => {
+      const x = el('button', { type: 'button', textContent: '×', ariaLabel: `Remove ${r.g.group}` });
+      x.onclick = () => { r.box.checked = false; draw(); };
+      return el('span', { className: 'gchip' }, [el('span', { textContent: r.g.group }), x]);
+    }) : [el('span', { className: 'muted', textContent: 'No group chosen yet. Tick one below.' })]));
+  }
+  search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const r of rows) { r.row.hidden = !!q && !r.g.group.toLowerCase().includes(q); if (!r.row.hidden) shown++; }
+    none.hidden = shown > 0; none.textContent = `No group matches "${search.value.trim()}".`;
+  };
+  // the chosen ones first, so an edit opens with them in sight
+  const list = el('div', { className: 'gpick-list' }, [...rows.filter((r) => r.box.checked), ...rows.filter((r) => !r.box.checked)].map((r) => r.row).concat(none));
+  if (!groups.length) list.replaceChildren(el('p', { className: 'gpick-none', textContent: 'No WhatsApp groups yet.' }));
+  box.replaceChildren(el('div', { className: 'gpick-top' }, [search, count]), chips, list);
+  draw();
+}
+
 // ---------------- App tools: MCP connectors ----------------
 let mcp = { list: [], log: [], groups: [] }, mcur = null;
 async function loadMcp() { mcp = await (await get('/api/mcp')).json(); drawMcp(); }
@@ -1626,7 +1679,7 @@ function editMcp(c) {
   $('msecrethint').textContent = c?.hasSecret ? 'A key is saved. Leave the box empty to keep it.' : '';
   $('mon').checked = !!c?.on; $('mon').onchange();
   const on = new Set(c?.groups || []);
-  $('mgroups').replaceChildren(...mcp.groups.map((g) => { const x = el('input', { type: 'checkbox', value: g.jid, checked: on.has(g.jid) }); return el('label', { className: 'check' }, [x, ' ' + g.group]); }));
+  groupPicker($('mgroups'), mcp.groups, on);
   drawTools(c); $('mdelete').hidden = !c; say('mstatus', '');
   setTimeout(() => $('mname').focus(), 30);
 }
