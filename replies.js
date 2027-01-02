@@ -365,6 +365,20 @@ export function createReplies({ data, send, context, history = () => ({ group: '
 
   // ---- incoming messages ----
   const humanAt = new Map(); // group -> when a person last answered from our own number
+  const seen = new Map(); // group -> how many messages to read came in (from anyone): a reply written before the latest may be out of date
+  const seenNow = (jid) => seen.get(jid) || 0;
+  // A reply written before new messages came in is not sent: they may answer it (e.g. "they are absent today").
+  // Its messages are read again with the new ones, at most this many times, then the reply goes out as usual.
+  const REREADS = 2;
+  // Puts a dropped reply's messages back in front of the new ones. Records groups pass no ids: their records are
+  // already saved, and reading the same messages again could save them twice. The new messages see them as earlier chat.
+  function readAgain(jid, ids, rereads) {
+    const q = readJSON(queueFile(jid), null);
+    if (!q) return false; // the new messages were dropped meanwhile (a person answered, AI turned off)
+    q.ids = [...new Set([...ids, ...q.ids])].slice(-100); q.rereads = rereads + 1;
+    save(queueFile(jid), q);
+    return true;
+  }
   // Everything this app sends comes back as a message from our own number: remember it, so it is never answered.
   // Kept in a file, so every copy of the app (and a restarted one) knows. Only a fingerprint of the text is stored.
   const SENT_KEEP_MS = 3 * 864e5;
@@ -392,13 +406,15 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   // (failed: WhatsApp was tried and did not confirm it, so it may have gone out).
   // Kept in memory only: a restart loses the messages still waiting (so none is ever sent late, or twice).
   let waiting = [];
-  function paced(jid, text, { ids = [], kind, onSent = () => {}, onDropped = () => {} }) {
+  // seq: seenNow() when the AI started reading (a reply), so messages that came in while it wrote count as new; rereads: see REREADS.
+  function paced(jid, text, { ids = [], kind, seq = 0, rereads = 0, onSent = () => {}, onDropped = () => {} }) {
     const queuedAt = Date.now(), delay = pace();
-    waiting.push({ jid, text, ids, kind, onSent, onDropped, queuedAt, due: queuedAt + delay, typingMs: typingTime(text) });
+    waiting.push({ jid, text, ids, kind, onSent, onDropped, queuedAt, seq, rereads, due: queuedAt + delay, typingMs: typingTime(text) });
     if (ids.length) track({ ids }, (j) => { j.steps.reply = step('now', `Replying in about ${Math.max(1, Math.ceil(delay / 60000))} min`); });
   }
   const replyWaiting = (jid) => waiting.some((w) => w.kind === 'reply' && w.jid === jid);
-  const dropReason = ({ jid, kind, queuedAt }) => {
+  const outdated = (jid, seq, rereads) => rereads < REREADS && seenNow(jid) > seq;
+  const dropReason = ({ jid, kind, queuedAt, seq, rereads }) => {
     const what = kind === 'reply' ? 'reply' : 'message';
     if (!active()) return ['error', `WhatsApp disconnected before the ${what} was sent`];
     if (!settings(jid).on) return ['logged', `Turned off before the ${what} was sent`];
@@ -406,6 +422,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     if (kind === 'ask' && (busy.has(jid) || fs.existsSync(queueFile(jid)))) return ['skipped', 'new messages came in'];
     // only a reply: a reminder or a question is still wanted after a person has said something
     if (kind === 'reply' && humanAt.get(jid) >= queuedAt) return ['stood-down', 'A person answered first'];
+    if (kind === 'reply' && outdated(jid, seq, rereads)) return ['reread', 'new messages came in']; // each caller words it
     return null;
   };
   // The queue lives in memory, so a restart (or losing ownership) leaves "Replying in…" on the page: close those once they
@@ -478,7 +495,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     const long = longWait(jid, cfg), head = long ? 0 : cfg.headStart * 1000;
     newJourney(jid, m, 'pending', step('done', 'Worth checking'), head ? 'Giving a person the first chance to answer' : 'Waiting for a pause in the chat');
     const q = readJSON(queueFile(jid), { jid, since: Date.now(), ids: [] });
-    q.last = Date.now(); q.ids = [...q.ids, m.id].slice(long ? -100 : -20);
+    q.last = Date.now(); q.ids = [...q.ids, m.id].slice(long ? -100 : -20); seen.set(jid, seenNow(jid) + 1);
     save(queueFile(jid), q);
     if (head) track({ ids: [m.id] }, (j) => { j.until = q.since + head; });
   }
@@ -499,11 +516,18 @@ export function createReplies({ data, send, context, history = () => ({ group: '
   }
   const sentAt = new Map(); // group -> when its latest replies and questions were queued
   const lastHour = (jid, now = Date.now()) => (sentAt.get(jid) || []).filter((t) => now - t < 3600000);
-  async function answer(jid, ids) {
-    const started = Date.now(), cfg = settings(jid), agent = agents().find((a) => a.id === cfg.agentId);
+  const uncount = (jid, at) => sentAt.set(jid, (sentAt.get(jid) || []).filter((t) => t !== at)); // a reply read again was never sent
+  // A reply dropped as out of date: its messages wait again, now with the new ones (see readAgain).
+  function reread(jid, ids, rereads, why) {
+    if (!readAgain(jid, ids, rereads)) return false;
+    track({ ids }, (j) => { j.steps.reply = step('skip', why); j.steps.wait = step('now', 'Waiting to read them with the new messages'); Object.assign(j, { outcome: 'pending', note: why }); });
+    return true;
+  }
+  async function answer(jid, ids, rereads = 0) {
+    const started = Date.now(), seq = seenNow(jid), cfg = settings(jid), agent = agents().find((a) => a.id === cfg.agentId);
     track({ ids }, (j) => { j.steps.wait = step('done', cfg.headStart && !longWait(jid, cfg) ? 'Nobody answered in time' : 'The chat went quiet'); j.agent = agent?.name || j.agent; j.rules = (cfg.rules || '').slice(0, 160); });
     if (!cfg.on || !agent) return finish(ids, 'logged', 'relevant', 'skip', 'AI replies were turned off');
-    if (cfg.common) return runCommon(jid, ids, cfg);
+    if (cfg.common) return runCommon(jid, ids, cfg, rereads);
     if (cfg.books) return readBooks(jid, ids, cfg);
     const stop = (outcome, text) => { setStatus(jid, text); finish(ids, outcome, 'relevant', outcome === 'error' ? 'fail' : 'skip', text); };
     const recent = lastHour(jid, started);
@@ -528,12 +552,19 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       return finish(ids, 'noreply', 'reply', 'skip', 'No reply needed', { reason });
     }
     // things may have changed while the AI was thinking (and are checked again when the paced reply is due)
-    const drop = (outcome, why) => { setStatus(jid, why); finish(ids, outcome, 'reply', outcome === 'error' ? 'fail' : 'skip', why, { reason, draft: text }); };
+    const at = Date.now();
+    const drop = (outcome, why) => {
+      if (outcome === 'reread') { why = 'Not sent: new messages came in, reading again'; uncount(jid, at); }
+      setStatus(jid, why);
+      if (outcome === 'reread') { if (reread(jid, ids, rereads, why)) return; outcome = 'skipped'; }
+      finish(ids, outcome, 'reply', outcome === 'error' ? 'fail' : 'skip', why, { reason, draft: text });
+    };
     if (!active()) return drop('error', 'WhatsApp disconnected before the reply was sent');
     if (!settings(jid).on) return drop('logged', 'Turned off before the reply was sent');
     if ((humanAt.get(jid) || 0) > started) return drop('stood-down', 'A person answered first');
-    sentAt.set(jid, [...recent, Date.now()]); // counted now, so replies still waiting count towards the hour
-    paced(jid, text, { ids, kind: 'reply', onDropped: drop, onSent: () => {
+    if (outdated(jid, seq, rereads)) return drop('reread');
+    sentAt.set(jid, [...recent, at]); // counted now, so replies still waiting count towards the hour
+    paced(jid, text, { ids, kind: 'reply', seq, rereads, onDropped: drop, onSent: () => {
       setStatus(jid, `Replied. ${reason}`.trim());
       finish(ids, 'replied', 'reply', 'done', 'Sent to the group', { reason, reply: text, hour: recent.length + 1, perHour: REPLIES_PER_HOUR, repliedAt: Date.now() });
     } });
@@ -562,8 +593,8 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     setStatus(jid, total.added + total.updated ? `Transactions: ${total.added} new, ${total.updated} updated` : 'No transaction in the last messages');
   }
   // The common way: one call per batch decides the records and the reply, from the group's rules (see common.js).
-  async function runCommon(jid, ids, cfg) {
-    const started = Date.now(), agent = agents().find((a) => a.id === cfg.agentId);
+  async function runCommon(jid, ids, cfg, rereads = 0) {
+    const started = Date.now(), seq = seenNow(jid), agent = agents().find((a) => a.id === cfg.agentId);
     const { group, context: earlier = [], fresh = [], images = [] } = context(jid, ids);
     if (!fresh.length) return finish(ids, 'skipped', 'relevant', 'skip', 'The messages could not be read back');
     const destinations = linked(jid), mark = markOurs(jid);
@@ -601,19 +632,25 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       if (answer) finish(answer.ids, 'pending-send', null, '', answer.note);
       throw e;
     } finally {
-      if (answer) sendAnswer(jid, answer, started);
+      if (answer) sendAnswer(jid, answer, started, seq, rereads);
     }
   }
-  function sendAnswer(jid, { ids, text, reason, kept }, started) {
+  function sendAnswer(jid, { ids, text, reason, kept }, started, seq, rereads) {
     // a reply that is not sent leaves the journey as "recorded" when something was saved
-    const drop = (outcome, why) => { setStatus(jid, why); finish(ids, kept ? 'recorded' : outcome, 'reply', outcome === 'error' ? 'fail' : 'skip', why, { reason, draft: text }); };
+    const drop = (outcome, why) => {
+      if (outcome === 'reread') { why = 'Not sent: new messages came in, read with them next'; if (!readAgain(jid, [], rereads)) outcome = 'skipped'; }
+      setStatus(jid, why);
+      finish(ids, kept ? 'recorded' : outcome === 'reread' ? 'noreply' : outcome, 'reply', outcome === 'error' ? 'fail' : 'skip', why, { reason, draft: text });
+    };
     if (!active()) return drop('error', 'WhatsApp disconnected before the reply was sent');
     if (!settings(jid).on) return drop('logged', 'Turned off before the reply was sent');
     if ((humanAt.get(jid) || 0) > started) return drop('stood-down', 'A person answered first');
+    if (outdated(jid, seq, rereads)) return drop('reread');
     const recent = lastHour(jid);
     if (recent.length >= REPLIES_PER_HOUR) return drop('limit', `Held back: ${REPLIES_PER_HOUR} replies in the last hour`);
-    sentAt.set(jid, [...recent, Date.now()]);
-    paced(jid, text, { ids, kind: 'reply', onDropped: drop, onSent: () => {
+    const at = Date.now();
+    sentAt.set(jid, [...recent, at]);
+    paced(jid, text, { ids, kind: 'reply', seq, rereads, onDropped: (outcome, why, failed) => { if (outcome === 'reread') uncount(jid, at); drop(outcome, why, failed); }, onSent: () => {
       setStatus(jid, `Replied. ${reason}`.trim());
       finish(ids, 'replied', 'reply', 'done', 'Sent to the group', { reason, reply: text, hour: recent.length + 1, perHour: REPLIES_PER_HOUR, repliedAt: Date.now() });
     } });
@@ -727,7 +764,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
     const jobs = [];
     for (const f of fs.readdirSync(QUEUE).filter((n) => n.endsWith('.json'))) {
       const file = path.join(QUEUE, f), q = readJSON(file, null);
-      // one reply at a time: newer messages keep collecting until it is sent or dropped, so the AI then sees it in the chat
+      // one reply at a time: newer messages keep collecting until it is sent or dropped (see REREADS), so the AI then sees it in the chat
       if (!q || busy.has(q.jid) || replyWaiting(q.jid)) continue;
       const cfg = settings(q.jid), long = longWait(q.jid, cfg), head = long ? 0 : cfg.headStart * 1000;
       const quiet = long ? BOOKS_QUIET_MS : cfg.quiet * 1000, longest = long ? BOOKS_MAX_WAIT_MS : head + MAX_WAIT_MS;
@@ -736,7 +773,7 @@ export function createReplies({ data, send, context, history = () => ({ group: '
       fs.rmSync(file, { force: true });
       if (now - q.last > TOO_OLD_MS) continue;
       busy.add(q.jid);
-      jobs.push(answer(q.jid, q.ids)
+      jobs.push(answer(q.jid, q.ids, q.rereads || 0)
         .catch((e) => {
           log('ai reply failed', q.jid, e.message); const why = explain(e); setStatus(q.jid, why);
           track({ ids: q.ids }, (j) => { if (j.outcome !== 'pending') return; const k = j.steps.reply ? 'reply' : 'relevant'; j.steps[k] = step('fail', why); Object.assign(j, { outcome: 'error', note: why }); });

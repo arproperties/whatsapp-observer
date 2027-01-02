@@ -490,3 +490,18 @@ test('a record goes to other apps only once the agent has it complete, or a pers
   assert.equal(b.r.markRecord(J, b.r.records(J)[0].id, 'ok'), true);
   assert.equal(b.r.destinations.log().items.length, 1);
 });
+
+test('common: a new message while the reply waits: not sent, records kept, the old messages are not read twice', async () => {
+  const { r, sent, calls } = engine({ pace: () => 90000 }); const m = say();
+  r.onMessage(J, m); await r.tick(AFTER_QUIET());
+  assert.equal(calls.common.length, 1);
+  const next = say({ body: 'and 30 more' }); r.onMessage(J, next);
+  await r.flush(Date.now() + 100000);
+  assert.equal(sent.length, 0);
+  const j = trip(r, m.id);
+  assert.deepEqual([j.outcome, j.steps.reply.note], ['recorded', 'Not sent: new messages came in, read with them next']);
+  await r.tick(AFTER_QUIET()); await r.tick(AFTER_LONG());
+  assert.deepEqual(calls.common[1].fresh.map((x) => x.id), [next.id]);
+  await r.tick(Date.now() + 100000);
+  assert.deepEqual(sent, ['Noted']);
+});

@@ -14,7 +14,7 @@ function setup({ related = true, reply = { reply: true, message: 'Hello', reason
     send: async (jid, text, o) => { if (sendFails) throw new Error('x'); await typing; if (o?.stillOk && !o.stillOk()) throw new Error('dropped'); sent.push([jid, text]); opts.push(o); }, // like server.js: asked again after "typing…"
     context: (jid, ids) => ({ group: 'Dev', context: [], fresh: ids.map((id) => ({ id, time: '', name: 'A', type: 'chat', body: 'q' })), images: [] }),
     history: () => ({ group: 'Dev', messages: chat }),
-    ai: () => ({ related: async () => { calls.related++; return related; }, reply: async () => { calls.reply++; during?.(r); return reply; },
+    ai: () => ({ related: async () => { calls.related++; return related; }, reply: async (input) => { calls.reply++; calls.replyInput = input; during?.(r); return typeof reply === 'function' ? reply(input, calls.reply) : reply; },
       learn: async (input) => { calls.learn++; calls.learnInput = input; return { rules: learned }; },
       remind: async (input) => { calls.remind = (calls.remind || 0) + 1; calls.remindInput = input; if (remind instanceof Error) throw remind; return remind; } }),
   });
@@ -416,24 +416,63 @@ test('typed replies from the page are never paced', async () => {
   assert.deepEqual(sent, [[J, 'Hi all']]);
   assert.equal(opts[0]?.typingMs, undefined);
 });
-test('while a reply waits, newer messages are held, then answered after it went out', async () => {
+// Boss: "Where is Dexter?" Francis (his own phone): "absent today". The reply written before Francis answered must not go out.
+test('a new message while a reply waits: not sent, the question is read again with it', async () => {
+  const { r, sent, calls } = slow({ reply: (input) => (input.fresh.length > 1 ? { reply: false, message: '', reason: 'Francis answered' } : { reply: true, message: 'Dexter, please reply', reason: 'asked' }) });
+  const boss = msg({ body: 'Where is Dexter and Mafuse?' }); r.onMessage(J, boss); await r.tick(later());
+  const francis = msg({ body: 'Good morning sir, they are absent today' }); r.onMessage(J, francis);
+  await r.flush(due());
+  assert.equal(sent.length, 0);
+  const j = journey(r, boss.id);
+  assert.deepEqual([j.outcome, j.steps.reply.s, j.steps.reply.note], ['pending', 'skip', 'Not sent: new messages came in, reading again']);
+  await r.tick(later()); await r.tick(due());
+  assert.deepEqual(calls.replyInput.fresh.map((m) => m.id), [boss.id, francis.id]);
+  assert.equal(sent.length, 0);
+  assert.deepEqual([journey(r, boss.id).outcome, journey(r, francis.id).outcome], ['noreply', 'noreply']);
+});
+test('a new message while the AI is still writing: that reply is not sent either', async () => {
+  const { r, sent, calls } = slow({ during: (e) => { if (calls.reply === 1) e.onMessage(J, msg()); } });
+  const m = msg(); r.onMessage(J, m); await r.tick(later());
+  assert.deepEqual([calls.reply, sent.length, journey(r, m.id).note], [1, 0, 'Not sent: new messages came in, reading again']);
+  await r.tick(later()); await r.tick(due());
+  assert.deepEqual([calls.reply, sent.length], [2, 1]);
+  assert.equal(calls.replyInput.fresh.length, 2);
+});
+test('read again at most twice, then the reply goes out while the chat goes on', async () => {
   const { r, sent, calls } = slow();
   r.onMessage(J, msg()); await r.tick(later());
-  const m = msg(); r.onMessage(J, m);
-  await r.tick(later()); await r.tick(later());
-  assert.deepEqual([calls.related, calls.reply, sent.length], [1, 1, 0]);
-  assert.equal(journey(r, m.id).outcome, 'pending');
-  await r.tick(due()); assert.deepEqual([calls.reply, sent.length], [1, 1]);
-  await r.tick(later()); assert.deepEqual([calls.reply, sent.length], [2, 1]);
-  await r.tick(due()); assert.equal(sent.length, 2);
+  for (let n = 1; n <= 2; n++) { r.onMessage(J, msg()); await r.flush(due()); assert.equal(sent.length, 0); await r.tick(later()); assert.equal(calls.reply, n + 1); }
+  r.onMessage(J, msg()); await r.tick(due());
+  assert.equal(sent.length, 1); // a third interruption no longer stops it
+  assert.equal(calls.replyInput.fresh.length, 3);
+  await r.tick(later()); await r.tick(due()); // the message that came in after it is answered next, as before
+  assert.deepEqual([calls.reply, sent.length], [4, 2]);
 });
-test('the hold lasts while the reply is still "typing…"', async () => {
+test('replies read again do not use up the hour', async () => {
+  const { r, sent } = slow();
+  for (let n = 0; n < 5; n++) {
+    r.onMessage(J, msg()); await r.tick(later());
+    r.onMessage(J, msg()); await r.tick(due()); // dropped and read again
+    await r.tick(later()); await r.tick(due());
+  }
+  assert.equal(sent.length, 5);
+});
+test('small talk while a reply waits does not stop it', async () => {
+  const { r, sent } = slow();
+  r.onMessage(J, msg()); await r.tick(later());
+  r.onMessage(J, msg({ body: 'ok boss' }));
+  await r.tick(due());
+  assert.equal(sent.length, 1);
+});
+test('a new message while "typing…" shows: not sent, read again', async () => {
   let done; const { r, sent, calls } = slow({ typing: new Promise((ok) => (done = ok)) });
+  const m = msg(); r.onMessage(J, m); await r.tick(later());
+  const sending = r.flush(due()); // "typing…" shows now
   r.onMessage(J, msg()); await r.tick(later());
-  const sending = r.tick(due());
-  r.onMessage(J, msg()); await r.tick(later());
-  assert.deepEqual([calls.reply, sent.length], [1, 0]);
-  done(); await sending; await r.tick(later());
+  assert.deepEqual([calls.reply, sent.length], [1, 0]); // still held while "typing…" shows
+  done(); await sending;
+  assert.equal(journey(r, m.id).note, 'Not sent: new messages came in, reading again');
+  await r.tick(later()); await r.tick(due());
   assert.deepEqual([calls.reply, sent.length], [2, 1]);
 });
 test('a waiting reminder does not hold back answers', async () => {
